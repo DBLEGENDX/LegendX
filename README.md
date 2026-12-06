@@ -1,9 +1,14 @@
 # LegendX
 
-Dragon Ball Legends farming tool for Windows PC. Built to farm Chrono Crystals fast across single or multiple accounts without keeping the game open all day.
+Dragon Ball Legends farming bot for Windows PC. Built to farm Chrono Crystals fast across single or multiple accounts without keeping the game open all day.
 
 - Store: https://legendx.mykomerza.com
 - Discord: https://discord.gg/QY2NBY7e8
+
+<p>
+  <img src="https://i.ibb.co/5Wrbw973/1.png" alt="Screenshot 1" width="350" />
+  <img src="https://i.ibb.co/39jnwJgW/2.png" alt="Screenshot 2" width="350" />
+</p>
 
 ## What it does
 
