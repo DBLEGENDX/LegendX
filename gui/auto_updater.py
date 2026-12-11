@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.4'
+CLIENT_VERSION = '2.0.5'
 
 
 def _parse_ver(v: str) -> tuple:
@@ -96,9 +96,13 @@ class ClientAutoUpdater(QObject):
             if not remote_sha or remote_sha == self._applied_sha:
                 return
 
-            # Need update if version is newer OR (frozen EXE hash differs from VPS hash)
-            ver_newer = _parse_ver(remote_ver) > _parse_ver(CLIENT_VERSION)
-            hash_differs = bool(self._local_sha) and (remote_sha != self._local_sha.lower())
+            # NEVER downgrade a newer client to an older build still sitting on the VPS!
+            r_ver = _parse_ver(remote_ver)
+            l_ver = _parse_ver(CLIENT_VERSION)
+            if r_ver < l_ver:
+                return
+            ver_newer = r_ver > l_ver
+            hash_differs = (r_ver == l_ver) and bool(self._local_sha) and (remote_sha != self._local_sha.lower())
             if not (ver_newer or hash_differs):
                 return
 

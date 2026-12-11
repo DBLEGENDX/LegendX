@@ -546,6 +546,11 @@ class AccountsPage(BasePage):
             self.fresh_region.addItem('Japan', 'jp')
         self.fresh_region.setCurrentIndex(0)
         self.fresh_region.blockSignals(False)
+        try:
+            from . import local_saves as _local_saves
+            self.saves_dir_label.setText(f'Local folder: {_local_saves.get_saves_dir("dokkan" if is_dokkan else "dbl")}')
+        except Exception:
+            pass
 
     def _create_fresh(self):
         if self._busy:
