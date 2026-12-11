@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - name: Build native LegendX.app for macOS
+      - name: Build single-file LegendX-macOS.dmg
         run: |
           pip install PyQt6 requests cryptography pyinstaller
           pyinstaller --noconfirm --windowed --name LegendX \
@@ -60,8 +60,11 @@ jobs:
             --add-data "assets/resources:assets/resources" \
             --exclude-module engine_dbl --exclude-module engine_dokkan \
             client/legendx_hub_client.py
-          cd dist && zip -r LegendX-macOS.zip LegendX.app
+          mkdir -p dmg_stage
+          cp -R dist/LegendX.app dmg_stage/LegendX.app
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "LegendX" -srcfolder dmg_stage -ov -format UDZO LegendX-macOS.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: LegendX-macOS-App
-          path: dist/LegendX-macOS.zip
+          name: LegendX-macOS-DMG
+          path: LegendX-macOS.dmg
