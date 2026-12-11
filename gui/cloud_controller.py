@@ -252,14 +252,18 @@ class CloudController(QObject):
                 'Opening Bandai Namco ID login locally on your PC — sign in to connect your account…',
             )
         elif browser_challenge._is_dokkan_captcha_url(url):
-            self.log_message.emit('info', 'Opening Dokkan CAPTCHA in your browser — click "I Completed the CAPTCHA" in LegendX when done…')
-            try:
-                import webbrowser
-                webbrowser.open(url)
-            except Exception:
-                pass
-            self.dokkan_captcha_requested.emit(cid, url)
-            return
+            if browser_challenge._find_chromium_browser():
+                self.log_message.emit('info', 'Opening Dokkan CAPTCHA window — complete the puzzle to verify automatically…')
+                # Runs complete_dokkan_captcha_auto() in _worker below (auto-detects & shows Verification Complete!)
+            else:
+                self.log_message.emit('info', 'Opening Dokkan CAPTCHA in your browser — click "I Completed the CAPTCHA" in LegendX when done…')
+                try:
+                    import webbrowser
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+                self.dokkan_captcha_requested.emit(cid, url)
+                return
         else:
             self.log_message.emit('info', 'Opening captcha in your browser — complete it and click OK…')
 

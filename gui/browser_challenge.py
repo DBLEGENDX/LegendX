@@ -357,11 +357,120 @@ def _confirm_dokkan_captcha_popup() -> bool:
         return True
 
 
+def _free_local_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return int(s.getsockname()[1])
+
+
+def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None:
+    """Open Dokkan CAPTCHA in a dedicated Chrome/Edge app window, auto-detect
+    'Verification completed.', replace the page with LegendX's Verification Complete
+    card, and return 'solved' automatically (returns None if Chromium is unavailable).
+    """
+    browser_exe = _find_chromium_browser()
+    if not browser_exe:
+        return None
+
+    port = _free_local_port()
+    profile_dir = tempfile.mkdtemp(prefix='legendx_dokkan_cap_')
+    proc = None
+    try:
+        cmd = [
+            browser_exe,
+            f'--remote-debugging-port={port}',
+            f'--user-data-dir={profile_dir}',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--window-size=520,700',
+            f'--app={url}',
+        ]
+        creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creationflags)
+
+        deadline = time.monotonic() + max(30.0, float(timeout))
+        done_html_js = json.dumps(DONE_PAGE.decode('utf-8'))
+
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                return ''
+            try:
+                with urlopen(f'http://127.0.0.1:{port}/json/list', timeout=1.5) as resp:
+                    targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+            except Exception:
+                time.sleep(0.35)
+                continue
+
+            page_targets = [
+                t for t in (targets or [])
+                if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')
+            ]
+            if not page_targets:
+                time.sleep(0.35)
+                continue
+
+            for t in page_targets:
+                t_url = str(t.get('url') or '').lower()
+                if 'captcha/authorize' in t_url or 'aktsk.com/captcha' in t_url:
+                    ws = None
+                    try:
+                        ws = _RawWebSocket(t['webSocketDebuggerUrl'])
+                        ws.send_json({
+                            'id': 1,
+                            'method': 'Runtime.evaluate',
+                            'params': {'expression': 'document.body ? document.body.innerText : ""', 'returnByValue': True},
+                        })
+                        txt = ''
+                        for _ in range(8):
+                            msg = ws.recv_json(timeout=1.5)
+                            if msg.get('id') == 1:
+                                txt = str(((msg.get('result') or {}).get('result') or {}).get('value') or '')
+                                break
+                        low_txt = txt.lower()
+                        if ('"success"' in low_txt) or ('verification completed' in low_txt):
+                            # Replace raw JSON with our clean Ceramic White "Verification Complete" card!
+                            ws.send_json({
+                                'id': 2,
+                                'method': 'Runtime.evaluate',
+                                'params': {
+                                    'expression': f'document.open();document.write({done_html_js});document.close();',
+                                },
+                            })
+                            try:
+                                ws.recv_json(timeout=1.0)
+                            except Exception:
+                                pass
+                            return 'solved'
+                    except Exception:
+                        pass
+                    finally:
+                        if ws is not None:
+                            ws.close()
+            time.sleep(0.4)
+        return ''
+    finally:
+        if proc is not None and proc.poll() is None:
+            # Leave the Verification Complete card visible for 1.8s, then close cleanly in background
+            def _delayed_cleanup(p, d):
+                time.sleep(1.8)
+                try:
+                    p.terminate()
+                except Exception:
+                    pass
+                time.sleep(0.5)
+                shutil.rmtree(d, ignore_errors=True)
+
+            threading.Thread(target=_delayed_cleanup, args=(proc, profile_dir), daemon=True).start()
+        else:
+            shutil.rmtree(profile_dir, ignore_errors=True)
+
+
 def complete_captcha_in_browser(url: str, timeout: float = 300.0) -> str:
     """Open the captcha in the buyer's browser and return the completed token."""
     if _is_dokkan_captcha_url(url):
-        # Dokkan CloudFront signed CAPTCHA MUST be opened directly (never proxied)
-        # and confirmed by the user once "Verification completed." appears.
+        auto = complete_dokkan_captcha_auto(url, timeout=timeout)
+        if auto is not None:
+            return auto
         webbrowser.open(url)
         return 'solved' if _confirm_dokkan_captcha_popup() else ''
 
