@@ -37,9 +37,20 @@ jobs:
           npx cap add ios
           npx cap sync ios
           cd ios/App
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          if [ -f Podfile ] && [ ! -d App.xcworkspace ]; then pod install; fi
+          if [ -d App.xcworkspace ]; then
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
+              -derivedDataPath build_out \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          else
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+              -derivedDataPath build_out \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          fi
+          APP_PATH="$(find build_out -name '*.app' -type d | head -n 1)"
+          echo "Built app at: $APP_PATH"
           mkdir -p Payload
-          cp -r build/Release-iphoneos/App.app Payload/LegendX.app
+          cp -R "$APP_PATH" Payload/LegendX.app
           zip -r LegendX.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
