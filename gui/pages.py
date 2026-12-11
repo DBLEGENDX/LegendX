@@ -536,6 +536,17 @@ class AccountsPage(BasePage):
             return value
         return ''
 
+    def set_game_mode(self, game: str):
+        """For Dokkan Battle, restrict fresh account creation to Global only (JP requires device attestation)."""
+        is_dokkan = str(game or 'dbl').strip().lower() == 'dokkan'
+        self.fresh_region.blockSignals(True)
+        self.fresh_region.clear()
+        self.fresh_region.addItem('Global', 'gb')
+        if not is_dokkan:
+            self.fresh_region.addItem('Japan', 'jp')
+        self.fresh_region.setCurrentIndex(0)
+        self.fresh_region.blockSignals(False)
+
     def _create_fresh(self):
         if self._busy:
             return None

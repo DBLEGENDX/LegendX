@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.2'
+CLIENT_VERSION = '2.0.3'
 
 
 def _parse_ver(v: str) -> tuple:

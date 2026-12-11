@@ -313,8 +313,58 @@ class LocalBrowserChallenge:
         return Handler
 
 
+def _is_dokkan_captcha_url(url: str) -> bool:
+    low = str(url or '').lower()
+    return ('aktsk.com' in low) or ('captcha_session_key=' in low)
+
+
+def _confirm_dokkan_captcha_popup() -> bool:
+    """Show an always-on-top confirmation window after opening Dokkan CAPTCHA in the browser."""
+    title = 'LegendX — Complete Dokkan CAPTCHA'
+    msg = (
+        '1. Complete the CAPTCHA in your browser until you see:\n'
+        '    "Verification completed."\n\n'
+        '2. Then click OK below to finish creating your Dokkan account.\n\n'
+        '(Click Cancel to abort.)'
+    )
+    if os.name == 'nt':
+        try:
+            import ctypes
+            MB_OKCANCEL = 0x00000001
+            MB_ICONINFORMATION = 0x00000040
+            MB_TOPMOST = 0x00040000
+            MB_SETFOREGROUND = 0x00010000
+            IDOK = 1
+            res = ctypes.windll.user32.MessageBoxW(
+                0,
+                msg,
+                title,
+                MB_OKCANCEL | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND,
+            )
+            return res == IDOK
+        except Exception:
+            pass
+    # Fallback for macOS / non-Windows
+    try:
+        import subprocess
+        script = (
+            f'display dialog "{msg.replace(chr(10), " ")}" '
+            f'with title "{title}" buttons {{"Cancel", "OK"}} default button "OK"'
+        )
+        r = subprocess.run(['osascript', '-e', script], capture_output=True)
+        return r.returncode == 0
+    except Exception:
+        return True
+
+
 def complete_captcha_in_browser(url: str, timeout: float = 300.0) -> str:
     """Open the captcha in the buyer's browser and return the completed token."""
+    if _is_dokkan_captcha_url(url):
+        # Dokkan CloudFront signed CAPTCHA MUST be opened directly (never proxied)
+        # and confirmed by the user once "Verification completed." appears.
+        webbrowser.open(url)
+        return 'solved' if _confirm_dokkan_captcha_popup() else ''
+
     challenge = LocalBrowserChallenge(url)
     try:
         local_url = challenge.start()

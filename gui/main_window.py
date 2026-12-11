@@ -603,11 +603,15 @@ class MainWindow(QMainWindow):
             _ls_mod.set_active_game('dokkan' if is_dokkan else 'dbl')
             saves = _ls_mod.list_local_saves()
             self.pages['accounts'].set_accounts(saves)
+            if hasattr(self.pages['accounts'], 'set_game_mode'):
+                self.pages['accounts'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             self.pages['multifarm'].set_accounts(saves)
             cfg = _cc_mod.load_local_settings('dokkan' if is_dokkan else 'dbl')
             self.pages['settings'].set_settings(cfg)
         except Exception:
             pass
+        if hasattr(self, '_on_busy_changed'):
+            self._on_busy_changed(False)
         # Reset displayed telemetry until account is loaded in this game
         self.tele_player.setText('No account')
         self.tele_meta.setText('Select a save to connect')

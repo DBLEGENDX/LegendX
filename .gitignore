@@ -4,6 +4,7 @@ engine_dokkan/
 server/
 releases/
 build_tmp/
+.venv/
 graphify-out/
 __pycache__/
 *.pyc

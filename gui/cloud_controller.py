@@ -193,7 +193,7 @@ class CloudController(QObject):
                     self.ready.emit()
                 for ev in events:
                     if was_initial and isinstance(ev, dict) and ev.get('type') in (
-                        'action_failed', 'action_finished', 'action_started', 'browser_challenge', 'save_sync'
+                        'action_failed', 'action_finished', 'action_started'
                     ):
                         continue
                     self._dispatch_event(ev)
