@@ -105,6 +105,8 @@ class CloudController(QObject):
         self._lock = threading.Lock()
         self._seq = 0
         self._ready_emitted = False
+        self._seen_challenges = set()
+        self._allow_interactive_challenge = False
         self._hwid = license_client.get_hwid()
         self._session = license_client.create_pinned_session()
         self._poll_thread = threading.Thread(
@@ -121,6 +123,7 @@ class CloudController(QObject):
         with self._lock:
             self._seq = 0
             self._ready_emitted = False
+            self._allow_interactive_challenge = False
 
     def fetch_shared_quota(self) -> dict:
         """Fetch live shared concurrency usage across DBL + Dokkan from VPS."""
@@ -153,6 +156,7 @@ class CloudController(QObject):
         with self._lock:
             self._seq = 0
             self._ready_emitted = False
+            self._allow_interactive_challenge = False
         if self._ip_relay is not None:
             self._ip_relay.reconnect()
 
@@ -192,11 +196,19 @@ class CloudController(QObject):
                         self._ready_emitted = True
                 if emit_ready:
                     self.ready.emit()
+                now_ts = time.time()
                 for ev in events:
-                    if was_initial and isinstance(ev, dict) and ev.get('type') in (
-                        'action_failed', 'action_finished', 'action_started'
-                    ):
-                        continue
+                    if isinstance(ev, dict):
+                        etype = ev.get('type')
+                        if was_initial and etype in ('action_failed', 'action_finished', 'action_started'):
+                            continue
+                        if etype in ('browser_challenge', 'save_sync'):
+                            if not self._allow_interactive_challenge:
+                                continue
+                            if was_initial:
+                                ev_ts = float(ev.get('ts') or 0.0)
+                                if not ev_ts or (now_ts - ev_ts) > 12.0:
+                                    continue
                     self._dispatch_event(ev)
             except requests.RequestException:
                 if self._stop_event.is_set():
@@ -246,6 +258,12 @@ class CloudController(QObject):
         title = str(ev.get('title') or 'LegendX - Bandai ID').strip()
         if not cid or not url:
             return
+        if not self._allow_interactive_challenge:
+            return
+        with self._lock:
+            if cid in self._seen_challenges:
+                return
+            self._seen_challenges.add(cid)
         if kind == 'bandai_oauth':
             self.log_message.emit(
                 'info',
@@ -403,6 +421,13 @@ class CloudController(QObject):
                 'platform': data.get('platform', 'android'),
                 'save_name': data.get('save_name', ''),
             }
+        if send_action in (
+            'create_fresh_account', 'login_bandai', 'link_bandai',
+            'load_account', 'load_ecd_bytes', 'load_ecd_file',
+            'run_all_farm', 'run_story', 'run_events',
+            'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',
+        ):
+            self._allow_interactive_challenge = True
         if send_action in (
             'load_account', 'run_all_farm', 'run_story', 'run_events',
             'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',
