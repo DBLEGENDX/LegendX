@@ -1,0 +1,437 @@
+"""Thin-client CloudController for LegendX.
+
+Drop-in replacement for ``BotController`` that keeps ZERO DB Legends engine
+code on the buyer's machine. Every action is sent over HTTPS/HTTP to the
+LegendX Cloud Server (authenticated with the buyer's license session token +
+HWID), and live events stream back over long-polling into the exact same Qt
+signals used by ``MainWindow``.
+"""
+
+import base64
+import json
+import os
+from pathlib import Path
+import threading
+import time
+
+from PyQt6.QtCore import QObject, pyqtSignal
+import requests
+
+from utils import license_client
+from . import browser_challenge, ip_relay, local_saves, secure_store
+
+_DEFAULT_LOCAL_SETTINGS = {
+    'time': '4',
+    'fastfarm': True,
+    'stamina': True,
+    'item': True,
+    'cc': False,
+    'autosave': True,
+    'autoteam': True,
+    'autoteam_build': True,
+    'full_challenge': True,
+    'daily_checkin': True,
+    'gui_language': 'en',
+}
+
+
+def _local_settings_path(game: str = None) -> Path:
+    g = (game or local_saves.get_active_game() or 'dbl').strip().lower()
+    base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'LegendX'
+    return base / f'settings_{g}.enc'
+
+
+def load_local_settings(game: str = None) -> dict:
+    merged = dict(_DEFAULT_LOCAL_SETTINGS)
+    path = _local_settings_path(game)
+    raw = secure_store.load_encrypted_json(path, default={})
+    if isinstance(raw, dict) and raw:
+        merged.update(raw)
+        return merged
+    # Fallback migrate legacy plaintext settings.json
+    legacy = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'LegendX' / 'settings.json'
+    if legacy.is_file():
+        try:
+            old = json.loads(legacy.read_text(encoding='utf-8'))
+            if isinstance(old, dict):
+                merged.update(old)
+        except Exception:
+            pass
+    return merged
+
+
+def save_local_settings(updates: dict, game: str = None) -> dict:
+    merged = load_local_settings(game)
+    if isinstance(updates, dict):
+        for k, v in updates.items():
+            if k == 'time':
+                try:
+                    merged['time'] = str(max(2, min(600, int(v))))
+                except (TypeError, ValueError):
+                    pass
+            elif k == 'gui_language':
+                lang = str(v or 'en').strip().lower()
+                if lang in ('en', 'fr', 'it', 'es'):
+                    merged['gui_language'] = lang
+            elif k in _DEFAULT_LOCAL_SETTINGS:
+                merged[k] = bool(v)
+    path = _local_settings_path(game)
+    try:
+        secure_store.save_encrypted_json(path, merged)
+    except Exception:
+        pass
+    return merged
+
+
+class CloudController(QObject):
+    """Remote cloud engine bridge exposing the exact BotController Qt API."""
+
+    ready = pyqtSignal()
+    busy_changed = pyqtSignal(bool)
+    action_started = pyqtSignal(str)
+    action_finished = pyqtSignal(str, object)
+    action_failed = pyqtSignal(str, str)
+    log_message = pyqtSignal(str, str)
+    backend_event = pyqtSignal(object)
+    multifarm_event = pyqtSignal(object)
+
+    is_cloud = True
+
+    def __init__(self, game: str = 'dbl', parent=None):
+        super().__init__(parent)
+        self.game = local_saves.set_active_game(game)
+        self._stop_event = threading.Event()
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._ready_emitted = False
+        self._hwid = license_client.get_hwid()
+        self._session = license_client.create_pinned_session()
+        self._poll_thread = threading.Thread(
+            target=self._poll_loop,
+            name='LegendXCloudPoller',
+            daemon=True,
+        )
+        self._poll_thread.start()
+        self._ip_relay = ip_relay.BuyerIPRelay(self._endpoint_and_headers)
+
+    def set_game(self, game: str):
+        """Switch active game ('dbl' or 'dokkan') and reset event cursor."""
+        self.game = local_saves.set_active_game(game)
+        with self._lock:
+            self._seq = 0
+            self._ready_emitted = False
+
+    def fetch_shared_quota(self) -> dict:
+        """Fetch live shared concurrency usage across DBL + Dokkan from VPS."""
+        base, token, headers = self._endpoint_and_headers()
+        if not token:
+            return {}
+        try:
+            resp = self._session.get(f'{base}/api/engine/quota', headers=headers, timeout=6)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception:
+            pass
+        return {}
+
+    def _endpoint_and_headers(self):
+        cfg = license_client.load_license_config()
+        saved = license_client.load_saved_session()
+        base = str(cfg.get('server_url') or license_client._default_server_url()).rstrip('/')
+        token = str(saved.get('token') or '').strip()
+        headers = {
+            'Authorization': f'Bearer {token}',
+            'X-HWID': self._hwid,
+            'X-Game': self.game,
+            'Content-Type': 'application/json',
+        }
+        return base, token, headers
+
+    def reset_session(self):
+        """Reset stream cursor after Log Out / Sign In with another account."""
+        with self._lock:
+            self._seq = 0
+            self._ready_emitted = False
+        if self._ip_relay is not None:
+            self._ip_relay.reconnect()
+
+    def _poll_loop(self):
+        backoff = 0.4
+        while not self._stop_event.is_set():
+            base, token, headers = self._endpoint_and_headers()
+            if not token:
+                time.sleep(0.5)
+                continue
+            with self._lock:
+                since = self._seq
+            try:
+                resp = self._session.get(
+                    f'{base}/api/engine/events',
+                    params={'since': since, 'wait': 1.5, 'game': self.game},
+                    headers=headers,
+                    timeout=12,
+                )
+                if resp.status_code == 401:
+                    time.sleep(1.0)
+                    continue
+                if resp.status_code != 200:
+                    time.sleep(min(3.0, backoff))
+                    backoff = min(3.0, backoff * 1.5)
+                    continue
+                data = resp.json()
+                backoff = 0.4
+                events = data.get('events') or []
+                next_seq = int(data.get('next_seq') or since)
+                was_initial = (since == 0)
+                with self._lock:
+                    if next_seq > self._seq:
+                        self._seq = next_seq
+                    emit_ready = bool(data.get('ready')) and not self._ready_emitted
+                    if emit_ready:
+                        self._ready_emitted = True
+                if emit_ready:
+                    self.ready.emit()
+                for ev in events:
+                    if was_initial and isinstance(ev, dict) and ev.get('type') in (
+                        'action_failed', 'action_finished', 'action_started', 'browser_challenge', 'save_sync'
+                    ):
+                        continue
+                    self._dispatch_event(ev)
+            except requests.RequestException:
+                if self._stop_event.is_set():
+                    break
+                time.sleep(min(3.0, backoff))
+                backoff = min(3.0, backoff * 1.5)
+            except Exception:
+                time.sleep(1.0)
+
+    def _dispatch_event(self, ev: dict):
+        if not isinstance(ev, dict):
+            return
+        etype = ev.get('type')
+        if etype == 'ready':
+            with self._lock:
+                if self._ready_emitted:
+                    return
+                self._ready_emitted = True
+            self.ready.emit()
+        elif etype == 'busy':
+            self.busy_changed.emit(bool(ev.get('busy')))
+        elif etype == 'action_started':
+            self.action_started.emit(str(ev.get('action') or ''))
+        elif etype == 'action_finished':
+            self.action_finished.emit(str(ev.get('action') or ''), ev.get('result'))
+        elif etype == 'action_failed':
+            self.action_failed.emit(str(ev.get('action') or ''), str(ev.get('error') or ''))
+        elif etype == 'log':
+            self.log_message.emit(str(ev.get('level') or 'info'), str(ev.get('message') or ''))
+        elif etype == 'backend_event':
+            self.backend_event.emit(ev.get('event'))
+        elif etype == 'multifarm_event':
+            self.multifarm_event.emit(ev)
+        elif etype == 'save_sync':
+            bundle = ev.get('bundle')
+            saved_name = local_saves.unpack_save_bundle(bundle)
+            if saved_name:
+                self.log_message.emit('success', f"Saved '{saved_name}' locally to {local_saves.get_saves_dir()}")
+                self.action_finished.emit('list_accounts', local_saves.list_local_saves())
+        elif etype == 'browser_challenge':
+            self._handle_browser_challenge(ev)
+
+    def _handle_browser_challenge(self, ev: dict):
+        cid = str(ev.get('challenge_id') or '').strip()
+        url = str(ev.get('url') or '').strip()
+        kind = str(ev.get('kind') or 'captcha').strip().lower()
+        title = str(ev.get('title') or 'LegendX - Bandai ID').strip()
+        if not cid or not url:
+            return
+        if kind == 'bandai_oauth':
+            self.log_message.emit(
+                'info',
+                'Opening Bandai Namco ID login locally on your PC — sign in to connect your account…',
+            )
+        else:
+            self.log_message.emit('info', 'Opening captcha in your browser — complete it and click OK…')
+
+        def _worker():
+            token = ''
+            err = ''
+            try:
+                if kind == 'bandai_oauth':
+                    token = browser_challenge.complete_bandai_oauth_in_browser(
+                        url, title=title, timeout=300.0
+                    )
+                    if not token:
+                        err = 'Bandai Namco login timed out or was cancelled.'
+                else:
+                    token = browser_challenge.complete_captcha_in_browser(url, timeout=300.0)
+                    if not token:
+                        err = 'Captcha timed out or was cancelled.'
+            except Exception as exc:
+                err = str(exc)
+            if token:
+                if kind == 'bandai_oauth':
+                    self.log_message.emit(
+                        'success',
+                        'Bandai Namco authorization captured locally! Finishing setup…',
+                    )
+                else:
+                    self.log_message.emit('success', 'Captcha verified! Sending token to LegendX Cloud…')
+            else:
+                default_warn = (
+                    'Bandai Namco login was not completed.'
+                    if kind == 'bandai_oauth'
+                    else 'Captcha was not completed.'
+                )
+                self.log_message.emit('warning', err or default_warn)
+            self._post_async('/api/engine/challenge-response', {'challenge_id': cid, 'token': token, 'error': err})
+
+        threading.Thread(target=_worker, name=f'LegendXChallenge-{cid[:8]}', daemon=True).start()
+
+    def _post_async(self, path: str, body: dict, on_error_action: str = ''):
+        req_body = dict(body or {})
+        req_body.setdefault('game', self.game)
+        def worker():
+            base, token, headers = self._endpoint_and_headers()
+            if not token:
+                if on_error_action:
+                    self.action_failed.emit(on_error_action, 'Not signed in to LegendX Cloud.')
+                return
+            try:
+                resp = self._session.post(
+                    f'{base}{path}',
+                    json=req_body,
+                    headers=headers,
+                    timeout=15,
+                )
+                if resp.status_code != 200:
+                    try:
+                        err = resp.json().get('error') or f'HTTP {resp.status_code}'
+                    except ValueError:
+                        err = f'HTTP {resp.status_code}'
+                    if on_error_action:
+                        self.action_failed.emit(on_error_action, str(err))
+                    else:
+                        self.log_message.emit('error', f'Cloud request failed: {err}')
+            except requests.RequestException:
+                msg = 'Impossible to connect to the server.'
+                if on_error_action:
+                    self.action_failed.emit(on_error_action, msg)
+                else:
+                    self.log_message.emit('error', msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def submit(self, action: str, payload=None):
+        data = dict(payload or {})
+        send_action = str(action)
+
+        # Settings live 100% locally on the buyer's PC (%LOCALAPPDATA%\LegendX\settings.json)
+        if send_action == 'get_settings':
+            local_cfg = load_local_settings()
+            self.action_finished.emit('get_settings', local_cfg)
+            self._post_async('/api/engine/submit', {'action': 'save_settings', 'payload': {'settings': local_cfg}})
+            return
+        if send_action == 'save_settings':
+            updates = data.get('settings') if isinstance(data.get('settings'), dict) else dict(data)
+            merged = save_local_settings(updates)
+            self.action_finished.emit('save_settings', merged)
+            self.log_message.emit('success', 'Settings saved locally.')
+            self._post_async('/api/engine/submit', {'action': 'save_settings', 'payload': {'settings': merged}})
+            return
+
+        # Saves live 100% locally on the buyer's PC (default: Documents\LegendXSAVES)
+        if send_action == 'list_accounts':
+            entries = local_saves.list_local_saves()
+            self.action_finished.emit('list_accounts', entries)
+            return
+        if send_action == 'delete_account':
+            name = str(data.get('save_name') or data.get('name') or '').strip()
+            ok = local_saves.delete_local_save(name)
+            self.action_finished.emit('delete_account', ok)
+            self.action_finished.emit('list_accounts', local_saves.list_local_saves())
+            return
+        if send_action == 'load_account':
+            save_name = str(data.get('save_name') or data.get('name') or '').strip()
+            try:
+                bundle = local_saves.pack_save_bundle(save_name)
+            except Exception as exc:
+                self.action_failed.emit('load_account', str(exc))
+                return
+            data['save_name'] = save_name
+            data['save_bundle'] = bundle
+        elif send_action == 'login_bandai':
+            save_name = str(data.get('save_name') or '').strip()
+            existing = {
+                str(entry.get('name') or '').strip().lower()
+                for entry in local_saves.list_local_saves()
+            }
+            if save_name and save_name.lower() in existing:
+                self.action_failed.emit(
+                    'login_bandai',
+                    f"Save '{save_name}' already exists in your local saves folder. Choose a different name.",
+                )
+                return
+        elif send_action == 'load_ecd_file':
+            raw_path = str(data.get('path') or '').strip()
+            if not raw_path or not Path(raw_path).is_file():
+                self.action_failed.emit('load_ecd_file', 'Selected ECD file was not found.')
+                return
+            try:
+                raw_bytes = Path(raw_path).read_bytes()
+            except OSError as exc:
+                self.action_failed.emit('load_ecd_file', f'Could not read ECD file: {exc}')
+                return
+            send_action = 'load_ecd_bytes'
+            data = {
+                'ecd_b64': base64.b64encode(raw_bytes).decode('ascii'),
+                'region': data.get('region', 'gb'),
+                'platform': data.get('platform', 'android'),
+                'save_name': data.get('save_name', ''),
+            }
+        if send_action in (
+            'load_account', 'run_all_farm', 'run_story', 'run_events',
+            'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',
+        ):
+            data['settings'] = load_local_settings()
+
+        self._post_async('/api/engine/submit', {'action': send_action, 'payload': data}, on_error_action=str(action))
+
+    def stop_farm(self):
+        self._post_async('/api/engine/stop', {})
+
+    def start_multifarm(self, saves: list, mode: str, concurrency: int = 3, claim_after: bool = False):
+        bundles = {}
+        valid_saves = []
+        for s in saves:
+            try:
+                bundles[str(s)] = local_saves.pack_save_bundle(str(s))
+                valid_saves.append(str(s))
+            except Exception as exc:
+                self.log_message.emit('error', f'[{s}] Could not read local save: {exc}')
+        if not valid_saves:
+            return
+        self._post_async(
+            '/api/engine/multifarm/start',
+            {
+                'saves': valid_saves,
+                'save_bundles': bundles,
+                'mode': str(mode),
+                'concurrency': int(concurrency),
+                'claim_after': bool(claim_after),
+            },
+        )
+
+    def stop_multifarm(self, save_name: str = ''):
+        self._post_async('/api/engine/multifarm/stop', {'save': str(save_name or '')})
+
+    def shutdown(self, wait_ms: int = 3000):
+        self._stop_event.set()
+        if self._ip_relay is not None:
+            self._ip_relay.stop()
+        try:
+            self._session.close()
+        except Exception:
+            pass
+        if self._poll_thread.is_alive():
+            self._poll_thread.join(timeout=max(0.2, wait_ms / 1000.0))

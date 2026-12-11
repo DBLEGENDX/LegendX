@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Equipment</title>
+  <desc id="desc">Original shield and upgrade spark interface icon</desc>
+  <circle cx="24" cy="24" r="21" fill="#102a4d" stroke="#54b8ff" stroke-width="2.5"/>
+  <path d="M24 8 37 13v10c0 9-5.6 14.4-13 18-7.4-3.6-13-9-13-18V13z" fill="#2e507d" stroke="#8fddff" stroke-width="2" stroke-linejoin="round"/>
+  <path d="m27 14-9 12h6l-3 10 10-14h-6z" fill="#ffad3d"/>
+  <path d="m36 8 1.2 3.2L40 13l-2.8 1.8L36 18l-1.2-3.2L32 13l2.8-1.8z" fill="#fff4bd"/>
+</svg>

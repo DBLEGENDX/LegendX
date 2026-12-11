@@ -1,0 +1,67 @@
+name: Build LegendX Mobile (APK & IPA) and macOS App
+
+on:
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build LegendX.apk
+        working-directory: mobile_app
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+          cd android && ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LegendX-Android-APK
+          path: mobile_app/android/app/build/outputs/apk/release/*.apk
+
+  ios-ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build unsigned LegendX.ipa (for AltStore / SideStore / Sideloadly)
+        working-directory: mobile_app
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -r build/Release-iphoneos/App.app Payload/LegendX.app
+          zip -r LegendX.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LegendX-iOS-IPA
+          path: mobile_app/ios/App/LegendX.ipa
+
+  macos-app:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build native LegendX.app for macOS
+        run: |
+          pip install PyQt6 requests cryptography pyinstaller
+          pyinstaller --noconfirm --windowed --name LegendX \
+            --paths client --paths . \
+            --add-data "assets/resources:assets/resources" \
+            --exclude-module engine_dbl --exclude-module engine_dokkan \
+            client/legendx_hub_client.py
+          cd dist && zip -r LegendX-macOS.zip LegendX.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LegendX-macOS-App
+          path: dist/LegendX-macOS.zip

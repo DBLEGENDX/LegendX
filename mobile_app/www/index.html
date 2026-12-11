@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="LegendX" />
+<title>LegendX</title>
+<style>
+  :root {
+    --bg: linear-gradient(135deg, #e7ebf2 0%, #f4f6fa 100%);
+    --card: #ffffff;
+    --border: #dce1ea;
+    --ink: #0c0e12;
+    --muted: #64748b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg); color: var(--ink); display: flex; flex-direction: column;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; background: rgba(255,255,255,0.88); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { font-size: 16px; font-weight: 900; letter-spacing: 3px; color: #000; }
+  .btn {
+    border: none; border-radius: 12px; padding: 11px 16px; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; background: #0c0e12; color: #fff;
+  }
+  .btn.ghost { background: #f1f5f9; color: #0c0e12; border: 1px solid #dbe2ec; }
+  .btn.danger { background: #ef4444; color: #fff; }
+  .wrap { max-width: 560px; width: 100%; margin: 24px auto; padding: 0 18px; flex: 1; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 24px;
+    padding: 24px; box-shadow: 0 12px 32px rgba(15,23,42,0.08);
+  }
+  input {
+    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+    font-size: 14px; margin-bottom: 12px; background: #f8fafc;
+  }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+  .tile {
+    background: #fff; border: 1px solid var(--border); border-radius: 26px; padding: 30px 16px;
+    text-align: center; cursor: pointer; box-shadow: 0 10px 28px rgba(15,23,42,0.07);
+    transition: transform 0.14s, border-color 0.14s;
+  }
+  .tile:active { transform: scale(0.97); }
+  .tile:hover { border-color: #0c0e12; }
+  .tile-title { margin-top: 14px; font-size: 14px; font-weight: 800; letter-spacing: 2.5px; }
+  .log {
+    margin-top: 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px; height: 220px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px;
+    color: #334155;
+  }
+  .hidden { display: none !important; }
+  /* Discord Update Pop-Up Modal (for APK / IPA) */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(12,14,18,0.48); backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 999;
+  }
+  .modal {
+    background: #fff; border-radius: 24px; padding: 24px; max-width: 390px; width: 100%;
+    text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.22);
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">LEGENDX</div>
+  <div style="display:flex;gap:8px;">
+    <button id="btnSwitch" class="btn ghost hidden" style="padding:7px 12px;font-size:12px;" onclick="showHub()">Switch</button>
+    <button id="btnLogout" class="btn ghost hidden" style="padding:7px 12px;font-size:12px;" onclick="logout()">Log Out</button>
+  </div>
+</div>
+
+<!-- Login Screen -->
+<div id="viewLogin" class="wrap">
+  <div class="card">
+    <h2 style="margin:0 0 14px;font-size:18px;font-weight:800;">Sign In</h2>
+    <input id="serverUrl" placeholder="Server URL (auto-detected)" />
+    <input id="email" type="email" placeholder="Email" />
+    <input id="password" type="password" placeholder="Password" />
+    <button class="btn" style="width:100%;" onclick="doLogin()">Sign In</button>
+    <p id="loginErr" style="color:#ef4444;font-size:12.5px;margin:10px 0 0;"></p>
+  </div>
+</div>
+
+<!-- Ultra-Minimal Game Picker -->
+<div id="viewHub" class="wrap hidden">
+  <div class="tiles">
+    <div class="tile" onclick="openGame('dbl')">
+      <div style="font-size:44px;">💎</div>
+      <div class="tile-title">LEGENDS</div>
+    </div>
+    <div class="tile" onclick="openGame('dokkan')">
+      <div style="font-size:44px;">🔶</div>
+      <div class="tile-title">DOKKAN</div>
+    </div>
+  </div>
+</div>
+
+<!-- Cloud Cockpit -->
+<div id="viewCockpit" class="wrap hidden">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <strong id="gameTitle" style="font-size:16px;letter-spacing:1px;">LEGENDS</strong>
+      <span id="quotaBadge" style="font-size:12px;color:var(--muted);font-weight:700;">Cloud Ready</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <button class="btn" onclick="sendAction('run_all_farm')">Full Farm</button>
+      <button class="btn ghost" onclick="sendAction('run_story')">Story</button>
+      <button class="btn ghost" onclick="sendAction('run_events')">Events</button>
+      <button class="btn danger" onclick="stopFarm()">Stop</button>
+    </div>
+    <div id="logBox" class="log"></div>
+  </div>
+</div>
+
+<!-- Discord Update Pop-Up (APK / IPA) -->
+<div id="updateModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3 style="margin:0 0 8px;font-size:18px;font-weight:900;">Update Available</h3>
+    <p id="updText" style="margin:0 0 18px;color:var(--muted);font-size:13.5px;line-height:1.5;">
+      A new LegendX update is available! Please download the latest version from our Discord server.
+    </p>
+    <div style="display:flex;gap:10px;">
+      <button class="btn ghost" style="flex:1;" onclick="document.getElementById('updateModal').classList.add('hidden')">Later</button>
+      <button id="btnOpenDiscord" class="btn" style="flex:2;" onclick="openDiscord()">Download on Discord</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const APP_VERSION = '2.0.2';
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+const PLATFORM = IS_IOS ? 'ios' : 'android';
+let discordInviteUrl = '';
+let activeGame = 'dbl';
+let seq = 0;
+let pollActive = false;
+
+function getHwid() {
+  let id = localStorage.getItem('lgx_mobile_hwid');
+  if (!id) {
+    id = 'MOB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24).toUpperCase();
+    localStorage.setItem('lgx_mobile_hwid', id);
+  }
+  return id;
+}
+function getBaseUrl() {
+  const saved = localStorage.getItem('lgx_server_url');
+  if (saved) return saved.replace(/\/+$/, '');
+  if (location.protocol.startsWith('http')) return location.origin;
+  return '';
+}
+function parseVer(v) { return String(v||'0').split('.').map(n => parseInt(n, 10) || 0); }
+function isNewer(remote, local) {
+  const a = parseVer(remote), b = parseVer(local);
+  for (let i = 0; i < 3; i++) { if ((a[i]||0) !== (b[i]||0)) return (a[i]||0) > (b[i]||0); }
+  return false;
+}
+
+async function checkMobileUpdate() {
+  const base = getBaseUrl();
+  if (!base) return;
+  try {
+    const r = await fetch(`${base}/api/client/version?platform=${PLATFORM}`).then(x => x.json());
+    if (r && r.ok && isNewer(r.version, APP_VERSION)) {
+      discordInviteUrl = r.discord_invite || `${base}/api/client/download?platform=${PLATFORM}`;
+      document.getElementById('updText').textContent =
+        `LegendX v${r.version} is now available! Please download the new update from the Discord server.`;
+      document.getElementById('updateModal').classList.remove('hidden');
+    }
+  } catch (_) {}
+}
+function openDiscord() {
+  if (discordInviteUrl) window.open(discordInviteUrl, '_blank');
+  document.getElementById('updateModal').classList.add('hidden');
+}
+
+function showView(id) {
+  for (const v of ['viewLogin', 'viewHub', 'viewCockpit']) document.getElementById(v).classList.add('hidden');
+  document.getElementById(id).classList.remove('hidden');
+  document.getElementById('btnLogout').classList.toggle('hidden', id === 'viewLogin');
+  document.getElementById('btnSwitch').classList.toggle('hidden', id !== 'viewCockpit');
+}
+function showHub() { pollActive = false; showView('viewHub'); }
+function logout() { pollActive = false; localStorage.removeItem('lgx_token'); showView('viewLogin'); }
+function addLog(msg) {
+  const box = document.getElementById('logBox');
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function doLogin() {
+  const base = (document.getElementById('serverUrl').value.trim() || getBaseUrl()).replace(/\/+$/, '');
+  localStorage.setItem('lgx_server_url', base);
+  document.getElementById('loginErr').textContent = '';
+  try {
+    const res = await fetch(`${base}/api/login`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        email: document.getElementById('email').value.trim(),
+        password: document.getElementById('password').value,
+        hwid: getHwid(),
+      }),
+    }).then(r => r.json());
+    if (!res.ok) throw new Error(res.error || 'Login failed');
+    localStorage.setItem('lgx_token', res.token);
+    checkMobileUpdate();
+    showHub();
+  } catch (e) { document.getElementById('loginErr').textContent = e.message; }
+}
+
+function openGame(game) {
+  activeGame = game;
+  seq = 0;
+  document.getElementById('gameTitle').textContent = game === 'dokkan' ? 'DBZ DOKKAN BATTLE' : 'DRAGON BALL LEGENDS';
+  document.getElementById('logBox').innerHTML = '';
+  showView('viewCockpit');
+  pollActive = true;
+  pollLoop();
+}
+
+async function sendAction(action) {
+  const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
+  await fetch(`${base}/api/engine/submit`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
+    body: JSON.stringify({ action, game: activeGame, payload: {} }),
+  });
+  addLog('Queued: ' + action);
+}
+async function stopFarm() {
+  const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
+  await fetch(`${base}/api/engine/stop`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
+    body: JSON.stringify({ game: activeGame }),
+  });
+  addLog('Stop requested.');
+}
+async function pollLoop() {
+  while (pollActive) {
+    try {
+      const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
+      const r = await fetch(`${base}/api/engine/events?since=${seq}&wait=1.5&game=${activeGame}`, {
+        headers: {'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
+      }).then(x => x.json());
+      if (r && r.next_seq) seq = r.next_seq;
+      for (const ev of (r.events || [])) {
+        if (ev.type === 'log' && ev.message) addLog(ev.message);
+        if (ev.type === 'action_failed' && ev.error) addLog('ERROR: ' + ev.error);
+      }
+    } catch (_) { await new Promise(r => setTimeout(r, 2000)); }
+  }
+}
+
+document.getElementById('serverUrl').value = getBaseUrl();
+checkMobileUpdate();
+if (localStorage.getItem('lgx_token')) showHub();
+</script>
+</body>
+</html>

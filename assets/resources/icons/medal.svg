@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Medal</title>
+  <desc id="desc">Original gold medal interface icon</desc>
+  <circle cx="24" cy="24" r="21" fill="#102a4d" stroke="#54b8ff" stroke-width="2.5"/>
+  <path d="M15 7h8l4 13-7 4z" fill="#ff6c58"/>
+  <path d="M25 7h8l-5 17-7-4z" fill="#ffad3d"/>
+  <circle cx="24" cy="29" r="11" fill="#f5b942" stroke="#ffe59b" stroke-width="2"/>
+  <path d="m24 21.5 2.1 4.2 4.7.7-3.4 3.3.8 4.7-4.2-2.2-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z" fill="#fff4bd"/>
+</svg>

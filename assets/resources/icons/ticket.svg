@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Ticket</title>
+  <desc id="desc">Original admission ticket interface icon</desc>
+  <circle cx="24" cy="24" r="21" fill="#102a4d" stroke="#54b8ff" stroke-width="2.5"/>
+  <path d="M9 14h30v7a4 4 0 0 0 0 8v7H9v-7a4 4 0 0 0 0-8z" fill="#7a2e66" stroke="#ff78c9" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M19 15.5v19" fill="none" stroke="#ffd36a" stroke-width="2" stroke-dasharray="3 3"/>
+  <path d="M24 21h10M24 26h8M24 31h6" fill="none" stroke="#f5fbff" stroke-width="2" stroke-linecap="round"/>
+</svg>

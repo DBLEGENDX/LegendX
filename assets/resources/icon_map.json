@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "base_directory": "gui/resources",
+  "default": "icons/item.svg",
+  "normalization": {
+    "casefold": true,
+    "strip_accents": true,
+    "replace_separators_with_spaces": ["_", "-", "/"],
+    "collapse_whitespace": true
+  },
+  "precedence": [
+    "chrono_crystal",
+    "zeni",
+    "energy",
+    "friendship",
+    "equipment",
+    "ticket",
+    "medal",
+    "soul",
+    "experience",
+    "generic_item"
+  ],
+  "categories": {
+    "chrono_crystal": {
+      "file": "official/chrono_crystal.webp",
+      "aliases": ["chrono crystal", "chronocrystal", "cc", "crystal"]
+    },
+    "zeni": {
+      "file": "icons/zeni.svg",
+      "aliases": ["zeni", "money", "gold"]
+    },
+    "energy": {
+      "file": "icons/energy.svg",
+      "aliases": ["energy", "energie", "energy tank", "tank energy", "icntankenergy"]
+    },
+    "friendship": {
+      "file": "icons/friendship.svg",
+      "aliases": ["friendship", "friendship point", "friend point", "fp"]
+    },
+    "equipment": {
+      "file": "icons/equipment.svg",
+      "aliases": ["equipment", "equipement", "equip", "equipment slot", "icnequipment"]
+    },
+    "ticket": {
+      "file": "icons/ticket.svg",
+      "aliases": ["ticket", "summon ticket", "gasha ticket", "icnticket"]
+    },
+    "medal": {
+      "file": "icons/medal.svg",
+      "aliases": ["medal", "medaille", "exchange medal", "icnmedal", "icnemedal"]
+    },
+    "soul": {
+      "file": "icons/soul.svg",
+      "aliases": ["soul", "soul boost", "rising soul", "super soul", "icnsoul"]
+    },
+    "experience": {
+      "file": "icons/exp.svg",
+      "aliases": ["exp", "experience", "xp", "training item", "training weight"]
+    },
+    "generic_item": {
+      "file": "icons/item.svg",
+      "aliases": ["item", "reward", "drop"]
+    }
+  },
+  "matching_note": "Prefer whole-token matches for short aliases such as cc, fp, xp and exp; otherwise use normalized substring matching in precedence order."
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Soul</title>
+  <desc id="desc">Original luminous soul flame interface icon</desc>
+  <circle cx="24" cy="24" r="21" fill="#1d1743" stroke="#a978ff" stroke-width="2.5"/>
+  <path d="M27 6c1 8-8 9-7 17-3-3-5-5-5-9-5 5-8 11-6 18 2 8 9 12 16 11 9-1 15-9 13-18-1-6-5-12-11-19z" fill="#b652ff"/>
+  <path d="M27 17c0 6-7 7-6 13-2-2-3-3-3-6-3 4-3 9 0 12 3 4 9 4 12 1 5-6 2-14-3-20z" fill="#69e7ff"/>
+  <circle cx="24" cy="33" r="4" fill="#f5fbff"/>
+</svg>

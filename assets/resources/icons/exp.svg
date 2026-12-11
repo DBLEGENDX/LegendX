@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Experience</title>
+  <desc id="desc">Original rising experience interface icon</desc>
+  <circle cx="24" cy="24" r="21" fill="#102a4d" stroke="#54b8ff" stroke-width="2.5"/>
+  <path d="M11 35h6v4h-6zM21 28h6v11h-6zM31 21h6v18h-6z" fill="#69e7ff"/>
+  <path d="m10 25 8-8 6 5L35 10" fill="none" stroke="#ffad3d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29 10h6v6" fill="none" stroke="#ffad3d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

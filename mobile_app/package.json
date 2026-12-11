@@ -1,0 +1,17 @@
+{
+  "name": "legendx-mobile",
+  "version": "2.0.2",
+  "private": true,
+  "description": "LegendX Hub Mobile App (Android APK & iOS IPA)",
+  "scripts": {
+    "sync": "npx cap sync"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}

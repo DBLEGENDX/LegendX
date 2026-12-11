@@ -1,0 +1,18 @@
+# Keep all private engines, keys, databases, and build artifacts 100% LOCAL (never pushed to GitHub)
+engine_dbl/
+engine_dokkan/
+server/
+releases/
+build_tmp/
+graphify-out/
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+server_config.json
+mobile_app/node_modules/
+mobile_app/android/
+mobile_app/ios/
