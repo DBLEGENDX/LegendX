@@ -652,6 +652,8 @@ class MainWindow(QMainWindow):
         self.controller.action_finished.connect(self._on_action_finished)
         self.controller.action_failed.connect(self._on_action_failed)
         self.controller.log_message.connect(self._on_log_message)
+        if hasattr(self.controller, 'dokkan_captcha_requested'):
+            self.controller.dokkan_captcha_requested.connect(self._on_dokkan_captcha_requested)
         self.controller.backend_event.connect(self._on_backend_event)
 
     def _on_log_message(self, level, message):
@@ -1025,6 +1027,70 @@ class MainWindow(QMainWindow):
                         break
         finally:
             self._no_account_popup_open = False
+
+    def _on_dokkan_captcha_requested(self, challenge_id: str, url: str):
+        """Show an unmissable Ceramic White modal owned by LegendX to confirm Dokkan CAPTCHA."""
+        import webbrowser
+        from PyQt6.QtWidgets import QDialog
+        dlg = QDialog(self)
+        dlg.setWindowTitle('LegendX — Dokkan CAPTCHA')
+        dlg.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        dlg.setModal(True)
+        dlg.setFixedWidth(460)
+        dlg.setStyleSheet(
+            'QDialog { background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 20px; }'
+            'QLabel { color: #0c0e12; }'
+            'QPushButton#ConfirmBtn { background: #0c0e12; color: #ffffff; border: none; border-radius: 11px; padding: 12px 18px; font-size: 13px; font-weight: 800; }'
+            'QPushButton#ConfirmBtn:hover { background: #1f2937; }'
+            'QPushButton#GhostBtn { background: #f1f5f9; color: #0c0e12; border: 1px solid #dbe2ec; border-radius: 11px; padding: 10px 14px; font-size: 12.5px; font-weight: 700; }'
+            'QPushButton#GhostBtn:hover { background: #e2e8f0; }'
+        )
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(26, 24, 26, 22)
+        lay.setSpacing(14)
+
+        t = QLabel('Complete Dokkan CAPTCHA', dlg)
+        t.setStyleSheet('font-size: 17px; font-weight: 900; color: #000000;')
+        lay.addWidget(t)
+
+        body = QLabel(
+            '1. Complete the puzzle in your browser until you see:\n'
+            '    "Verification completed."\n\n'
+            '2. Return here and click the button below to finish creating your account.',
+            dlg,
+        )
+        body.setWordWrap(True)
+        body.setStyleSheet('font-size: 13px; color: #475569; line-height: 1.45;')
+        lay.addWidget(body)
+
+        btn_confirm = QPushButton('I Completed the CAPTCHA — Continue', dlg)
+        btn_confirm.setObjectName('ConfirmBtn')
+        btn_confirm.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_confirm.clicked.connect(dlg.accept)
+        lay.addWidget(btn_confirm)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        btn_reopen = QPushButton('Open CAPTCHA Again', dlg)
+        btn_reopen.setObjectName('GhostBtn')
+        btn_reopen.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_reopen.clicked.connect(lambda: webbrowser.open(url))
+        btn_cancel = QPushButton('Cancel', dlg)
+        btn_cancel.setObjectName('GhostBtn')
+        btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_cancel.clicked.connect(dlg.reject)
+        row.addWidget(btn_reopen, 1)
+        row.addWidget(btn_cancel, 1)
+        lay.addLayout(row)
+
+        self.raise_()
+        self.activateWindow()
+        accepted = (dlg.exec() == QDialog.DialogCode.Accepted)
+        if hasattr(self.controller, 'respond_challenge'):
+            if accepted:
+                self.controller.respond_challenge(challenge_id, token='solved')
+            else:
+                self.controller.respond_challenge(challenge_id, token='', error='Captcha was cancelled by user.')
 
     def _on_backend_event(self, event):
         if not isinstance(event, dict):

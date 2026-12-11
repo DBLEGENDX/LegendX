@@ -94,6 +94,7 @@ class CloudController(QObject):
     log_message = pyqtSignal(str, str)
     backend_event = pyqtSignal(object)
     multifarm_event = pyqtSignal(object)
+    dokkan_captcha_requested = pyqtSignal(str, str)  # challenge_id, url
 
     is_cloud = True
 
@@ -250,6 +251,15 @@ class CloudController(QObject):
                 'info',
                 'Opening Bandai Namco ID login locally on your PC — sign in to connect your account…',
             )
+        elif browser_challenge._is_dokkan_captcha_url(url):
+            self.log_message.emit('info', 'Opening Dokkan CAPTCHA in your browser — click "I Completed the CAPTCHA" in LegendX when done…')
+            try:
+                import webbrowser
+                webbrowser.open(url)
+            except Exception:
+                pass
+            self.dokkan_captcha_requested.emit(cid, url)
+            return
         else:
             self.log_message.emit('info', 'Opening captcha in your browser — complete it and click OK…')
 
@@ -396,6 +406,17 @@ class CloudController(QObject):
             data['settings'] = load_local_settings()
 
         self._post_async('/api/engine/submit', {'action': send_action, 'payload': data}, on_error_action=str(action))
+
+    def respond_challenge(self, challenge_id: str, token: str = '', error: str = ''):
+        """Send user's challenge confirmation/cancellation back to LegendX Cloud."""
+        if token:
+            self.log_message.emit('success', 'Captcha confirmed! Creating your Dokkan account…')
+        else:
+            self.log_message.emit('warning', error or 'Captcha was cancelled.')
+        self._post_async(
+            '/api/engine/challenge-response',
+            {'challenge_id': str(challenge_id), 'token': str(token), 'error': str(error)},
+        )
 
     def stop_farm(self):
         self._post_async('/api/engine/stop', {})
