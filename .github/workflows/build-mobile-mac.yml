@@ -25,7 +25,7 @@ jobs:
           path: mobile_app/android/app/build/outputs/apk/release/*.apk
 
   ios-ipa:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,7 +47,7 @@ jobs:
           path: mobile_app/ios/App/LegendX.ipa
 
   macos-app:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
