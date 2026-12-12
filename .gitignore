@@ -4,6 +4,7 @@ engine_dbl/
 engine_dokkan/
 server/
 releases/
+showcase/
 build_tmp/
 .venv/
 graphify-out/
@@ -18,3 +19,4 @@ server_config.json
 mobile_app/node_modules/
 mobile_app/android/
 mobile_app/ios/
+website/dist/
