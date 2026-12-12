@@ -349,6 +349,7 @@ def _generate_ios_appdelegate_swift(srv_host: str, srv_port: int, cert_pin: str)
     """Return full native iOS AppDelegate + LegendXViewController + Pinned HTTP + BuyerIpRelay + ChallengeVC."""
     return f"""import UIKit
 import WebKit
+import AVFoundation
 import Network
 import Security
 import CommonCrypto
@@ -973,7 +974,19 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
 class LegendXViewController: CAPBridgeViewController, WKScriptMessageHandler {{
     private let httpClient = LegendXPinnedHttp()
     private let ipRelay = LegendXBuyerRelay()
+    private var introPlayer: AVAudioPlayer?
     private var bridgeRegistered = false
+
+    private func playIntroSound() {{
+        guard let url = Bundle.main.url(forResource: "intro", withExtension: "mp3", subdirectory: "public/assets") else {{ return }}
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if let player = try? AVAudioPlayer(contentsOf: url) {{
+            player.prepareToPlay()
+            player.play()
+            self.introPlayer = player
+        }}
+    }}
 
     override func viewDidLoad() {{
         super.viewDidLoad()
@@ -984,6 +997,7 @@ class LegendXViewController: CAPBridgeViewController, WKScriptMessageHandler {{
         webView?.scrollView.backgroundColor = .white
         webView?.scrollView.bounces = false
         webView?.scrollView.contentInsetAdjustmentBehavior = .never
+        playIntroSound()
     }}
 
     override open func capacitorDidLoad() {{

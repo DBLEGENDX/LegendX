@@ -3,6 +3,7 @@
 import ctypes
 import math
 from pathlib import Path
+import subprocess
 import sys
 import threading
 
@@ -68,8 +69,26 @@ def _probe_mp3_duration_ms(mp3_path: Path, fallback_ms: int = 1524) -> int:
 
 
 def play_intro_mp3(mp3_path: Path, duration_ms: int):
-    """Play intro.mp3 asynchronously using native Windows winmm MCI."""
-    if sys.platform != 'win32' or not mp3_path.is_file():
+    """Play intro.mp3 asynchronously on Windows (winmm), macOS (afplay), and Linux."""
+    if not mp3_path.is_file():
+        return
+    if sys.platform == 'darwin':
+        try:
+            subprocess.Popen(
+                ['afplay', str(mp3_path.resolve())],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+        return
+    if sys.platform != 'win32':
+        for cmd in (['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'], ['mpg123', '-q']):
+            try:
+                subprocess.Popen(cmd + [str(mp3_path.resolve())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            except Exception:
+                continue
         return
 
     def _run():

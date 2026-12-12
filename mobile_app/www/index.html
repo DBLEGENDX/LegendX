@@ -1863,7 +1863,10 @@ async function checkMobileUpdate(manual = false) {
   document.getElementById('lblHwidBadge').textContent = HWID;
   document.getElementById('lblAppVer').textContent = 'LegendX v' + APP_VERSION;
 
-  setTimeout(() => document.getElementById('splash').classList.add('hide'), 1100);
+  if (!HAS_IOS_NATIVE && !HAS_ANDROID_NATIVE) {
+    try { new Audio('assets/intro.mp3').play().catch(() => {}); } catch {}
+  }
+  setTimeout(() => document.getElementById('splash').classList.add('hide'), 1550);
 
   if (state.token) {
     try {

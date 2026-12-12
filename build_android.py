@@ -630,7 +630,9 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
@@ -980,9 +982,26 @@ public class MainActivity extends BridgeActivity {{
         }});
     }}
 
+    private void playIntroSound() {{
+        try {{
+            AssetFileDescriptor afd = getAssets().openFd("public/assets/intro.mp3");
+            try {{
+                MediaPlayer mp = new MediaPlayer();
+                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                mp.setOnCompletionListener(p -> {{ try {{ p.release(); }} catch (Exception ignored) {{}} }});
+                mp.setOnErrorListener((p, what, extra) -> {{ try {{ p.release(); }} catch (Exception ignored) {{}} return true; }});
+                mp.prepare();
+                mp.start();
+            }} finally {{
+                afd.close();
+            }}
+        }} catch (Exception ignored) {{}}
+    }}
+
     @Override
     public void onCreate(Bundle savedInstanceState) {{
         super.onCreate(savedInstanceState);
+        playIntroSound();
         this.ipRelay = new BuyerIpRelay(SERVER_HOST, SERVER_PORT, PIN_SHA256);
         if (this.bridge != null && this.bridge.getWebView() != null) {{
             this.bridge.getWebView().addJavascriptInterface(new Object() {{
