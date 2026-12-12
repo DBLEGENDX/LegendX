@@ -5,6 +5,8 @@ on:
     branches: [ main ]
     paths:
       - 'mobile_app/**'
+      - 'gui/**'
+      - 'client/**'
       - 'build_mac_ios.py'
       - 'build_android.py'
       - '.github/workflows/build-mobile-mac.yml'

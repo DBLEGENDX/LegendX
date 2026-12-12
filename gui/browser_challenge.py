@@ -19,6 +19,7 @@ import socketserver
 import ssl
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -130,6 +131,21 @@ def _strip_cookie_security(value):
     return '; '.join(parts)
 
 
+def _make_public_ssl_context() -> ssl.SSLContext:
+    """Create an HTTPS SSLContext that works even inside macOS PyInstaller .app bundles."""
+    for candidate in (
+        lambda: __import__('certifi').where(),
+        lambda: '/etc/ssl/cert.pem',
+    ):
+        try:
+            ca = candidate()
+            if ca and os.path.isfile(ca):
+                return ssl.create_default_context(cafile=ca)
+        except Exception:
+            pass
+    return ssl.create_default_context()
+
+
 class LocalBrowserChallenge:
     """Hosts the verification callback locally on the buyer's PC."""
 
@@ -143,7 +159,7 @@ class LocalBrowserChallenge:
         if parsed.query:
             self.target_path += '?' + parsed.query
         self.actual_port = 0
-        self.ssl_context = ssl.create_default_context()
+        self.ssl_context = _make_public_ssl_context()
         self.value = ''
         self.done = threading.Event()
         self.server = None
@@ -292,6 +308,12 @@ class LocalBrowserChallenge:
                         pass
 
             def do_GET(self):
+                if self.path == '/favicon.ico':
+                    self.send_response(204)
+                    self.send_header('Content-Length', '0')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    return
                 if self.path.startswith('/_solve'):
                     return self._handle_solve()
                 if self.path.startswith('/_done'):
@@ -930,6 +952,17 @@ def _classify_browser(exe_path: str) -> str:
 
 
 def _find_firefox_browser() -> str:
+    if sys.platform == 'darwin':
+        for base in (Path('/Applications'), Path.home() / 'Applications'):
+            for app_name, bin_name in (
+                ('Firefox.app', 'firefox'),
+                ('Zen Browser.app', 'zen'),
+                ('LibreWolf.app', 'librewolf'),
+                ('Waterfox.app', 'waterfox'),
+            ):
+                cand = base / app_name / 'Contents' / 'MacOS' / bin_name
+                if cand.is_file():
+                    return str(cand)
     rel_paths = (
         Path('Mozilla Firefox') / 'firefox.exe',
         Path('Zen Browser') / 'zen.exe',
@@ -953,7 +986,20 @@ def _find_firefox_browser() -> str:
 
 
 def _find_chromium_browser() -> str:
-    """Locate Chrome, Edge (pre-installed on Windows 10/11), Brave, or Chromium."""
+    """Locate Chrome, Edge, Brave, or Chromium across Windows, macOS, and Linux."""
+    if sys.platform == 'darwin':
+        for base in (Path('/Applications'), Path.home() / 'Applications'):
+            for app_name, bin_name in (
+                ('Google Chrome.app', 'Google Chrome'),
+                ('Brave Browser.app', 'Brave Browser'),
+                ('Microsoft Edge.app', 'Microsoft Edge'),
+                ('Chromium.app', 'Chromium'),
+                ('Vivaldi.app', 'Vivaldi'),
+                ('Arc.app', 'Arc'),
+            ):
+                cand = base / app_name / 'Contents' / 'MacOS' / bin_name
+                if cand.is_file():
+                    return str(cand)
     rel_paths = (
         Path('Google') / 'Chrome' / 'Application' / 'chrome.exe',
         Path('BraveSoftware') / 'Brave-Browser' / 'Application' / 'brave.exe',
