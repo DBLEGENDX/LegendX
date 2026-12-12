@@ -2,8 +2,12 @@
   "appId": "com.legendx.hub",
   "appName": "LegendX",
   "webDir": "www",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#FFFFFF",
+    "allowsLinkPreview": false
   }
 }

@@ -2,268 +2,1801 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-<meta name="apple-mobile-web-app-title" content="LegendX" />
 <title>LegendX</title>
 <style>
   :root {
-    --bg: linear-gradient(135deg, #e7ebf2 0%, #f4f6fa 100%);
-    --card: #ffffff;
-    --border: #dce1ea;
-    --ink: #0c0e12;
-    --muted: #64748b;
+    --bg: #F6F8FB;
+    --card: #FFFFFF;
+    --card2: #F0F3F8;
+    --border: #E5E9F0;
+    --ink: #0F172A;
+    --muted: #64748B;
+    --accent: #0F172A;
+    --blue: #0284C7;
+    --amber: #D97706;
+    --ok: #059669;
+    --warn: #D97706;
+    --bad: #DC2626;
+    --top-safe: env(safe-area-inset-top, 0px);
+    --bot-safe: env(safe-area-inset-bottom, 0px);
+    --radius: 18px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: var(--bg); color: var(--ink); display: flex; flex-direction: column;
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none;
   }
+  input, select, textarea, .allow-select { -webkit-user-select: text; user-select: text; }
+  button { font-family: inherit; }
+
+  /* Intro Splash */
+  #splash {
+    position: fixed; inset: 0; z-index: 9999; background: #FFFFFF;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: opacity 0.35s ease, visibility 0.35s ease;
+  }
+  #splash.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash-ring {
+    width: 96px; height: 96px; border-radius: 26px;
+    background: #FFFFFF; border: 1px solid #EAECEF;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+    display: flex; align-items: center; justify-content: center;
+    animation: popPulse 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .splash-ring img { width: 64px; height: 64px; object-fit: contain; }
+  .splash-word { margin-top: 16px; font-size: 20px; font-weight: 800; letter-spacing: 5px; color: #0F172A; }
+  @keyframes popPulse {
+    0% { opacity: 0; transform: scale(0.84); }
+    45% { opacity: 1; transform: scale(1.03); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+
+  /* App Shell */
+  .screen { display: none; position: fixed; inset: 0; flex-direction: column; background: var(--bg); }
+  .screen.active { display: flex; }
+
+  /* Translucent iOS Top Bar */
   .topbar {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 18px; background: rgba(255,255,255,0.88); backdrop-filter: blur(12px);
+    flex-shrink: 0;
+    padding: calc(var(--top-safe) + 8px) 16px 10px 16px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    z-index: 30;
   }
-  .brand { font-size: 16px; font-weight: 900; letter-spacing: 3px; color: #000; }
-  .btn {
-    border: none; border-radius: 12px; padding: 11px 16px; font-size: 13.5px; font-weight: 700;
-    cursor: pointer; background: #0c0e12; color: #fff;
+  .pill-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: #FFFFFF;
+    color: var(--ink); font-size: 12px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
-  .btn.ghost { background: #f1f5f9; color: #0c0e12; border: 1px solid #dbe2ec; }
-  .btn.danger { background: #ef4444; color: #fff; }
-  .wrap { max-width: 560px; width: 100%; margin: 24px auto; padding: 0 18px; flex: 1; }
+  .pill-btn img { width: 16px; height: 16px; object-fit: contain; }
+  .pill-btn.dbl { background: #F0F9FF; border-color: #BAE6FD; color: #0369A1; }
+  .pill-btn.dokkan { background: #FFFBEB; border-color: #FDE68A; color: #B45309; }
+  .save-indicator {
+    flex: 1; text-align: center; min-width: 0;
+    font-size: 12px; font-weight: 700; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .save-indicator .dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #CBD5E1; margin-right: 5px; vertical-align: 1px;
+  }
+  .save-indicator.on { color: var(--ink); }
+  .save-indicator.on .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16); }
+  .avatar-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid var(--border); background: #FFFFFF;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; color: var(--ink); flex-shrink: 0;
+  }
+
+  /* Scroll Body */
+  .scroll-area {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 14px 16px calc(92px + var(--bot-safe)) 16px;
+  }
+  .scroll-area.no-tab { padding-bottom: calc(28px + var(--bot-safe)); }
+
+  /* Frosted Bottom Tab Bar (4 Thumb Tabs) */
+  .tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 8px 10px calc(8px + var(--bot-safe)) 10px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+  }
+  .tab-item {
+    border: none; background: transparent; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; padding: 6px 4px; border-radius: 12px;
+    color: var(--muted); font-size: 11px; font-weight: 700;
+    transition: color 0.15s ease, transform 0.12s ease;
+  }
+  .tab-item:active { transform: scale(0.94); }
+  .tab-item svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab-item.active { color: var(--ink); }
+  .tab-item.active svg { stroke-width: 2.35; }
+
+  /* Cards & Surfaces */
   .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 24px;
-    padding: 24px; box-shadow: 0 12px 32px rgba(15,23,42,0.08);
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px; margin-bottom: 12px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
   }
-  input {
-    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
-    font-size: 14px; margin-bottom: 12px; background: #f8fafc;
+  .card-title { font-size: 15px; font-weight: 800; letter-spacing: -0.2px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+  .sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  /* Hero Telemetry Card */
+  .hero-card {
+    background: linear-gradient(155deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1px solid var(--border); border-radius: 22px; padding: 18px; margin-bottom: 12px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
   }
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
-  .tile {
-    background: #fff; border: 1px solid var(--border); border-radius: 26px; padding: 30px 16px;
-    text-align: center; cursor: pointer; box-shadow: 0 10px 28px rgba(15,23,42,0.07);
-    transition: transform 0.14s, border-color 0.14s;
+  .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hero-name { font-size: 20px; font-weight: 900; letter-spacing: -0.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-rank { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+  .badge {
+    display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; background: var(--card2); color: var(--muted); flex-shrink: 0;
   }
-  .tile:active { transform: scale(0.97); }
-  .tile:hover { border-color: #0c0e12; }
-  .tile-title { margin-top: 14px; font-size: 14px; font-weight: 800; letter-spacing: 2.5px; }
-  .log {
-    margin-top: 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 14px;
-    padding: 12px; height: 220px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 11.5px;
-    color: #334155;
+  .badge.ok { background: #ECFDF5; color: var(--ok); }
+  .badge.busy { background: #FEF3C7; color: var(--warn); }
+  .hero-currency {
+    margin-top: 16px; padding: 14px; border-radius: 16px;
+    background: var(--bg); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
   }
-  .hidden { display: none !important; }
-  /* Discord Update Pop-Up Modal (for APK / IPA) */
-  .modal-bg {
-    position: fixed; inset: 0; background: rgba(12,14,18,0.48); backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 999;
+  .cur-left { display: flex; align-items: center; gap: 12px; }
+  .cur-left img { width: 38px; height: 38px; object-fit: contain; }
+  .cur-val { font-size: 28px; font-weight: 900; letter-spacing: -0.6px; line-height: 1.05; }
+  .cur-lbl { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.6px; text-transform: uppercase; margin-top: 2px; }
+  .cur-right { text-align: right; }
+  .zeni-val { font-size: 13px; font-weight: 800; color: var(--ink); }
+  .stamina-wrap { margin-top: 14px; }
+  .stamina-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+  .progress { width: 100%; height: 9px; border-radius: 999px; background: var(--card2); overflow: hidden; }
+  .progress > div { height: 100%; width: 0%; border-radius: 999px; background: var(--ink); transition: width 0.3s ease; }
+
+  /* Buttons & Grids */
+  .btn {
+    width: 100%; border: none; border-radius: 14px; padding: 13px 16px;
+    font-size: 14px; font-weight: 800; cursor: pointer;
+    background: var(--ink); color: #FFFFFF;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: transform 0.12s ease, opacity 0.15s ease;
   }
-  .modal {
-    background: #fff; border-radius: 24px; padding: 24px; max-width: 390px; width: 100%;
-    text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.22);
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.42; cursor: default; }
+  .btn.ghost { background: #FFFFFF; color: var(--ink); border: 1px solid var(--border); }
+  .btn.soft { background: var(--card2); color: var(--ink); }
+  .btn.ok { background: var(--ok); color: #FFFFFF; }
+  .btn.danger { background: var(--bad); color: #FFFFFF; }
+  .btn.sm { padding: 9px 12px; font-size: 12px; border-radius: 11px; width: auto; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+  /* Inputs */
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+  .inp, .sel {
+    width: 100%; padding: 13px 14px; border-radius: 14px;
+    border: 1px solid var(--border); background: #FFFFFF;
+    color: var(--ink); font-size: 15px; outline: none; font-family: inherit;
+    -webkit-appearance: none; appearance: none;
   }
+  .inp:focus, .sel:focus { border-color: var(--ink); }
+
+  /* Segmented Control */
+  .seg {
+    display: flex; padding: 4px; border-radius: 14px; background: var(--card2);
+    border: 1px solid var(--border); gap: 4px; margin-bottom: 14px;
+  }
+  .seg button {
+    flex: 1; border: none; background: transparent; padding: 9px 8px;
+    border-radius: 10px; font-size: 13px; font-weight: 800; color: var(--muted); cursor: pointer;
+  }
+  .seg button.active { background: #FFFFFF; color: var(--ink); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06); }
+
+  /* Horizontal Tool Chips */
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 10px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex-shrink: 0; border: 1px solid var(--border); background: #FFFFFF;
+    color: var(--muted); padding: 8px 14px; border-radius: 999px;
+    font-size: 13px; font-weight: 800; cursor: pointer;
+  }
+  .chip.active { background: var(--ink); color: #FFFFFF; border-color: var(--ink); }
+
+  /* Game Hub Tiles */
+  .hub-wrap {
+    flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px;
+    padding: 20px; background: #FFFFFF;
+  }
+  .hub-tile {
+    border: 1px solid var(--border); border-radius: 24px; padding: 24px 20px;
+    background: #FFFFFF; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+    display: flex; align-items: center; gap: 18px; cursor: pointer; text-align: left;
+    transition: transform 0.14s ease, border-color 0.15s ease;
+  }
+  .hub-tile:active { transform: scale(0.97); }
+  .hub-icon {
+    width: 64px; height: 64px; border-radius: 18px; background: var(--bg);
+    border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .hub-icon img { width: 42px; height: 42px; object-fit: contain; }
+  .hub-title { font-size: 19px; font-weight: 900; letter-spacing: 0.4px; color: var(--ink); }
+  .hub-sub { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 3px; }
+
+  /* Account Rows */
+  .save-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 14px; border-radius: 16px; background: #FFFFFF; border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .save-card.loaded { border-color: var(--ok); background: #F7FDF9; }
+  .save-info { min-width: 0; flex: 1; }
+  .save-name { font-size: 15px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .save-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .save-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* iOS Toggle Switch */
+  .switch { position: relative; display: inline-block; width: 48px; height: 28px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #E2E8F0;
+    border-radius: 999px; transition: 0.2s;
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 22px; width: 22px; left: 3px; bottom: 3px;
+    background: #FFFFFF; border-radius: 50%; box-shadow: 0 2px 5px rgba(0,0,0,0.18); transition: 0.2s;
+  }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 0; border-bottom: 1px solid var(--border);
+  }
+  .setting-row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .setting-row:first-child { padding-top: 2px; }
+
+  /* Log Feed */
+  .log-feed {
+    background: #0F172A; color: #E2E8F0; border-radius: 14px; padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5;
+    max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .log-ok { color: #34D399; }
+  .log-warn { color: #FBBF24; }
+  .log-err { color: #F87171; }
+
+  /* Roster & Banner Cards */
+  .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .unit-card {
+    border: 1px solid var(--border); border-radius: 14px; padding: 8px; background: #FFFFFF;
+    display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+    cursor: pointer;
+  }
+  .unit-card.picked { border-color: var(--ink); background: #F1F5F9; }
+  .unit-card img { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; background: var(--card2); }
+  .unit-name { font-size: 11px; font-weight: 800; line-height: 1.2; max-height: 27px; overflow: hidden; }
+  .banner-card { border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: #FFFFFF; margin-bottom: 10px; }
+  .banner-img { width: 100%; height: 110px; object-fit: cover; background: var(--card2); display: block; }
+  .banner-body { padding: 12px; }
+
+  /* Slide-Up Bottom Sheet */
+  .sheet-backdrop {
+    position: fixed; inset: 0; z-index: 900; background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto;
+    background: #FFFFFF; border-radius: 26px 26px 0 0;
+    padding: 10px 18px calc(22px + var(--bot-safe)) 18px;
+    box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.18);
+    animation: slideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sheet-grab { width: 38px; height: 5px; border-radius: 99px; background: #CBD5E1; margin: 2px auto 14px auto; }
+  @keyframes slideUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* Floating Toast */
+  #toast {
+    position: fixed; left: 50%; bottom: calc(88px + var(--bot-safe)); transform: translate(-50%, 16px);
+    z-index: 990; background: #0F172A; color: #FFFFFF;
+    padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25); opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease; max-width: 90vw; text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .page { display: none; }
+  .page.active { display: block; }
+  .tool-sub { display: none; }
+  .tool-sub.active { display: block; }
 </style>
 </head>
 <body>
-<div class="topbar">
-  <div class="brand">LEGENDX</div>
-  <div style="display:flex;gap:8px;">
-    <button id="btnSwitch" class="btn ghost hidden" style="padding:7px 12px;font-size:12px;" onclick="showHub()">Switch</button>
-    <button id="btnLogout" class="btn ghost hidden" style="padding:7px 12px;font-size:12px;" onclick="logout()">Log Out</button>
+
+<!-- 1. White Minimal Splash -->
+<div id="splash">
+  <div class="splash-ring"><img src="assets/LegendX_logo.png" alt="LegendX" /></div>
+  <div class="splash-word">LEGENDX</div>
+</div>
+
+<!-- 2. Auth Screen -->
+<div id="scrAuth" class="screen">
+  <div class="scroll-area no-tab" style="display:flex;flex-direction:column;justify-content:center;max-width:460px;margin:0 auto;width:100%;padding-top:calc(var(--top-safe) + 28px);">
+    <div style="text-align:center;margin-bottom:22px;">
+      <img src="assets/LegendX_logo.png" alt="LegendX" style="width:56px;height:56px;object-fit:contain;margin-bottom:8px;" />
+      <div style="font-size:24px;font-weight:900;letter-spacing:-0.4px;">LegendX Hub</div>
+      <div class="sub">Sign in or activate your license key</div>
+    </div>
+
+    <div class="card" style="padding:18px;">
+      <div class="seg">
+        <button id="authTabLogin" class="active" onclick="setAuthTab('login')">Sign In</button>
+        <button id="authTabAct" onclick="setAuthTab('activate')">Activate Key</button>
+      </div>
+
+      <div id="authKeyWrap" class="field" style="display:none;">
+        <label>License Key</label>
+        <input id="inpKey" class="inp" placeholder="LX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input id="inpEmail" class="inp" type="email" placeholder="you@example.com" autocapitalize="none" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="inpPass" class="inp" type="password" placeholder="••••••••" />
+      </div>
+
+      <button id="btnAuthGo" class="btn" onclick="submitAuth()">Sign In</button>
+      <div id="authErr" class="sub" style="color:var(--bad);margin-top:10px;text-align:center;font-weight:700;"></div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <button class="btn ghost sm" onclick="openForgotSheet()">Forgot Password</button>
+        <span id="lblHwidBadge" class="sub" style="font-family:monospace;font-size:11px;">HWID</span>
+      </div>
+    </div>
+
+    <div class="sub" style="text-align:center;margin-top:10px;">
+      Protected by TLS 1.3 Pinning &bull; Phone IP Relay
+    </div>
   </div>
 </div>
 
-<!-- Login Screen -->
-<div id="viewLogin" class="wrap">
-  <div class="card">
-    <h2 style="margin:0 0 14px;font-size:18px;font-weight:800;">Sign In</h2>
-    <input id="serverUrl" placeholder="Server URL (auto-detected)" />
-    <input id="email" type="email" placeholder="Email" />
-    <input id="password" type="password" placeholder="Password" />
-    <button class="btn" style="width:100%;" onclick="doLogin()">Sign In</button>
-    <p id="loginErr" style="color:#ef4444;font-size:12.5px;margin:10px 0 0;"></p>
+<!-- 3. Game Switcher Hub -->
+<div id="scrHub" class="screen">
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <img src="assets/LegendX_logo.png" alt="LX" style="width:22px;height:22px;object-fit:contain;" />
+      <span style="font-weight:900;font-size:15px;letter-spacing:0.6px;">LEGENDX</span>
+    </div>
+    <button class="pill-btn" onclick="openAccountSheet()">Account &bull; <span id="hubTier">10 Slots</span></button>
+  </div>
+  <div class="hub-wrap">
+    <div style="margin-bottom:4px;">
+      <div style="font-size:24px;font-weight:900;letter-spacing:-0.4px;">Choose Game</div>
+      <div class="sub">Shared concurrency applies across both games</div>
+    </div>
+
+    <button class="hub-tile" onclick="selectGame('dbl')">
+      <div class="hub-icon"><img src="assets/chrono_crystal.webp" alt="CC" /></div>
+      <div>
+        <div class="hub-title">LEGENDS</div>
+        <div class="hub-sub">Dragon Ball Legends &bull; Chrono Crystals</div>
+      </div>
+    </button>
+
+    <button class="hub-tile" onclick="selectGame('dokkan')">
+      <div class="hub-icon"><img src="assets/dragon_stone.png" alt="DS" /></div>
+      <div>
+        <div class="hub-title">DOKKAN</div>
+        <div class="hub-sub">DBZ Dokkan Battle &bull; Dragon Stones</div>
+      </div>
+    </button>
   </div>
 </div>
 
-<!-- Ultra-Minimal Game Picker -->
-<div id="viewHub" class="wrap hidden">
-  <div class="tiles">
-    <div class="tile" onclick="openGame('dbl')">
-      <div style="font-size:44px;">💎</div>
-      <div class="tile-title">LEGENDS</div>
-    </div>
-    <div class="tile" onclick="openGame('dokkan')">
-      <div style="font-size:44px;">🔶</div>
-      <div class="tile-title">DOKKAN</div>
-    </div>
+<!-- 4. Main Mobile App Shell -->
+<div id="scrMain" class="screen">
+  <div class="topbar">
+    <button id="btnGamePill" class="pill-btn dbl" onclick="backToHub()">
+      <img id="imgGamePill" src="assets/chrono_crystal.webp" alt="" />
+      <span id="txtGamePill">LEGENDS</span>
+    </button>
+    <div id="lblSaveStatus" class="save-indicator"><span class="dot"></span><span>No Save</span></div>
+    <button class="avatar-btn" onclick="openAccountSheet()" aria-label="Account">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </button>
+  </div>
+
+  <div class="scroll-area" id="mainScroll">
+
+    <!-- PAGE 1: HOME -->
+    <section id="pgHome" class="page active">
+      <div class="hero-card">
+        <div class="hero-top">
+          <div style="min-width:0;">
+            <div id="heroName" class="hero-name">No Account Loaded</div>
+            <div id="heroMeta" class="hero-rank">Open Saves to load or create an account</div>
+          </div>
+          <span id="heroBadge" class="badge">OFFLINE</span>
+        </div>
+
+        <div class="hero-currency">
+          <div class="cur-left">
+            <img id="heroCurImg" src="assets/chrono_crystal.webp" alt="" />
+            <div>
+              <div id="heroCurVal" class="cur-val">0</div>
+              <div id="heroCurLbl" class="cur-lbl">CHRONO CRYSTALS</div>
+            </div>
+          </div>
+          <div class="cur-right">
+            <div id="heroZeni" class="zeni-val">0 Zeni</div>
+            <div id="heroRegion" class="sub">—</div>
+          </div>
+        </div>
+
+        <div class="stamina-wrap">
+          <div class="stamina-head">
+            <span id="heroStaminaLbl">ENERGY</span>
+            <span id="heroStaminaTxt">— / —</span>
+          </div>
+          <div class="progress"><div id="heroStaminaBar"></div></div>
+        </div>
+      </div>
+
+      <!-- Primary Single Thumb Action -->
+      <div class="card" style="padding:14px;">
+        <div id="liveTicker" class="sub" style="margin-bottom:10px;font-weight:700;color:var(--ink);display:none;"></div>
+        <button id="btnPrimaryFarm" class="btn" onclick="togglePrimaryFarm()" disabled>Start Full Farm</button>
+        <div class="grid-2" style="margin-top:10px;">
+          <button id="btnQuickStory" class="btn ghost sm" style="width:100%;" onclick="submitAction('run_story', {hard: !!state.settings.prefer_hard})" disabled>Story</button>
+          <button id="btnQuickEvents" class="btn ghost sm" style="width:100%;" onclick="submitAction('run_events', {hard: !!state.settings.prefer_hard})" disabled>Events</button>
+        </div>
+        <div class="grid-2" style="margin-top:8px;">
+          <button id="btnQuickClaims" class="btn soft sm" style="width:100%;" onclick="claimAllRewards()" disabled>Claim Missions &amp; Gifts</button>
+          <button class="btn soft sm" style="width:100%;" onclick="refreshAccountSummary(true)">Refresh Info</button>
+        </div>
+      </div>
+
+      <!-- Live Activity Log -->
+      <div class="card">
+        <div class="card-title">
+          <span>Activity</span>
+          <button class="btn ghost sm" onclick="clearLogs()">Clear</button>
+        </div>
+        <div id="logBox" class="log-feed allow-select">[LegendX] Ready.</div>
+      </div>
+    </section>
+
+    <!-- PAGE 2: SAVES / ACCOUNTS -->
+    <section id="pgSaves" class="page">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div>
+          <div style="font-size:18px;font-weight:900;">Accounts</div>
+          <div class="sub">Saved privately on this phone</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btnUnloadTop" class="btn soft sm" onclick="unloadAccount()" style="display:none;">Unload</button>
+          <button class="btn sm" onclick="openAddAccountSheet()">+ Add</button>
+        </div>
+      </div>
+
+      <div id="savesList"></div>
+    </section>
+
+    <!-- PAGE 3: MULTI-FARM -->
+    <section id="pgMulti" class="page">
+      <div class="card">
+        <div class="card-title">
+          <span>Cloud Slots</span>
+          <span id="lblQuotaCount" class="badge ok">0 / 10 Used</span>
+        </div>
+        <div class="progress"><div id="barQuota"></div></div>
+        <div id="lblQuotaSub" class="sub" style="margin-top:8px;">Shared across Legends &amp; Dokkan combined</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Configuration</span></div>
+        <div class="grid-2" style="align-items:center;">
+          <div class="field" style="margin:0;">
+            <label>Mode</label>
+            <select id="mfMode" class="sel">
+              <option value="full_farm">Full Farm</option>
+              <option value="story">Story Only</option>
+              <option value="events">Events Only</option>
+              <option value="boss_rush">Boss Rush / EZA</option>
+              <option value="auto_missions">Auto Missions</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>Workers</label>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button class="btn ghost sm" onclick="stepWorkers(-1)">&minus;</button>
+              <span id="mfConcVal" style="flex:1;text-align:center;font-weight:900;font-size:16px;">3</span>
+              <button class="btn ghost sm" onclick="stepWorkers(1)">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="setting-row" style="margin-top:8px;">
+          <span style="font-size:13px;font-weight:700;">Claim Gifts &amp; Missions After</span>
+          <label class="switch"><input id="mfClaimAfter" type="checkbox" checked /><span class="slider"></span></label>
+        </div>
+        <div class="grid-2" style="margin-top:10px;">
+          <button id="btnMfStart" class="btn" onclick="startMultiFarm()">Start Multi</button>
+          <button id="btnMfStop" class="btn danger" onclick="stopMultiFarm()">Stop All</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Select Saves</span>
+          <button class="btn ghost sm" onclick="toggleAllMfSaves()">Toggle All</button>
+        </div>
+        <div id="mfSaveToggles"></div>
+      </div>
+    </section>
+
+    <!-- PAGE 4: TOOLS & SETTINGS -->
+    <section id="pgTools" class="page">
+      <div class="chips" id="toolChips">
+        <button class="chip active" onclick="setToolSub('rewards', this)">Modes &amp; Tools</button>
+        <button class="chip" onclick="setToolSub('events', this)">Events</button>
+        <button class="chip" onclick="setToolSub('teams', this)">Box &amp; Teams</button>
+        <button class="chip" onclick="setToolSub('summons', this)">Summons</button>
+        <button class="chip" onclick="setToolSub('settings', this)">Settings</button>
+      </div>
+
+      <!-- Tool Sub: Modes & Tools -->
+      <div id="subRewards" class="tool-sub active">
+        <div class="card">
+          <div class="card-title"><span>Special Farm Modes</span></div>
+          <div class="grid-2">
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('run_boss_rush', {max_layers: 10000})" disabled>Boss Rush / EZA</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('run_auto_missions', {max_battles: 500})" disabled>Auto Missions</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('accept_all_missions', {})" disabled>Claim Missions</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('accept_all_gifts', {})" disabled>Claim Gift Box</button>
+          </div>
+        </div>
+
+        <div id="cardDokkanTools" class="card" style="display:none;">
+          <div class="card-title"><span>Dokkan Utilities</span></div>
+          <div class="grid-2">
+            <button class="btn soft sm need-acc" style="width:100%;" onclick="runStoneRadar()" disabled>Stone Radar</button>
+            <button class="btn soft sm need-acc" style="width:100%;" onclick="submitAction('run_clash', {})" disabled>Ultimate Clash</button>
+            <button class="btn soft sm need-acc" style="width:100%;" onclick="submitAction('auto_awaken', {})" disabled>Auto Awaken</button>
+            <button class="btn soft sm need-acc" style="width:100%;" onclick="submitAction('auto_sell_fodder', {})" disabled>Auto Sell Fodder</button>
+          </div>
+          <button class="btn ghost sm need-acc" style="width:100%;margin-top:8px;" onclick="submitAction('refill_act', {})" disabled>Refill ACT Stamina</button>
+          <div id="radarOutput" class="sub" style="margin-top:10px;display:none;"></div>
+        </div>
+      </div>
+
+      <!-- Tool Sub: Events -->
+      <div id="subEvents" class="tool-sub">
+        <div class="card">
+          <div class="card-title">
+            <span>Events Catalog</span>
+            <button class="btn ghost sm need-acc" onclick="submitAction('list_event_catalog', {})" disabled>Load Events</button>
+          </div>
+          <input id="inpEventSearch" class="inp" placeholder="Search stage ID or event name..." oninput="renderEventsList()" style="margin-bottom:10px;" />
+          <div id="eventsList"><div class="sub">Tap Load Events with an account connected.</div></div>
+        </div>
+      </div>
+
+      <!-- Tool Sub: Box & Teams -->
+      <div id="subTeams" class="tool-sub">
+        <div class="card">
+          <div class="card-title"><span>Team Management</span></div>
+          <div class="grid-3">
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="loadTeamsAndBox()" disabled>Refresh Box</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('auto_build_team', {party_id:0})" disabled>Auto Team</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('autotraining', {})" disabled>Auto Train</button>
+          </div>
+        </div>
+        <div id="rosterWrap" class="card" style="display:none;">
+          <div class="card-title"><span id="lblRosterTitle">Character Box</span><button class="btn sm need-acc" onclick="applyPickedTeam()" disabled>Save Team</button></div>
+          <div id="rosterGrid" class="roster-grid"></div>
+        </div>
+      </div>
+
+      <!-- Tool Sub: Summons -->
+      <div id="subSummons" class="tool-sub">
+        <div class="card">
+          <div class="card-title">
+            <span>Summon Portals</span>
+            <button class="btn ghost sm need-acc" onclick="submitAction('list_summon_portals', {})" disabled>Load Banners</button>
+          </div>
+          <div class="sub">Confirmation sheet always appears before spending stones or crystals.</div>
+        </div>
+        <div id="summonList"></div>
+      </div>
+
+      <!-- Tool Sub: Settings -->
+      <div id="subSettings" class="tool-sub">
+        <div class="card">
+          <div class="card-title"><span>Bot Preferences</span></div>
+          <div class="setting-row">
+            <div><div style="font-size:14px;font-weight:700;">Auto Refill Energy / ACT</div><div class="sub">Spend items when stamina runs out</div></div>
+            <label class="switch"><input id="setAutoRefill" type="checkbox" onchange="saveSettingsNow()" /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div style="font-size:14px;font-weight:700;">Prefer Hard / Z-Hard First</div><div class="sub">Play higher difficulties when unlocked</div></div>
+            <label class="switch"><input id="setPreferHard" type="checkbox" onchange="saveSettingsNow()" /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div style="font-size:14px;font-weight:700;">Safe Bandai Cooldown Guard</div><div class="sub">Prevents HTTP 429 rate limits</div></div>
+            <label class="switch"><input id="setRateGuard" type="checkbox" checked onchange="saveSettingsNow()" /><span class="slider"></span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Connection &amp; App</span></div>
+          <div class="setting-row">
+            <div><div style="font-size:14px;font-weight:700;">Phone IP Relay + TLS Pinning</div><div id="lblRelayState" class="sub">Standby</div></div>
+            <span class="badge ok">ACTIVE</span>
+          </div>
+          <div class="setting-row">
+            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.3</div></div>
+            <button class="btn ghost sm" onclick="checkMobileUpdate(true)">Check Update</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Clean 4-Tab Thumb Bar -->
+  <nav class="tabbar">
+    <button id="tabHome" class="tab-item active" onclick="showTab('home')">
+      <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span>Home</span>
+    </button>
+    <button id="tabSaves" class="tab-item" onclick="showTab('saves')">
+      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>Saves</span>
+    </button>
+    <button id="tabMulti" class="tab-item" onclick="showTab('multi')">
+      <svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+      <span>Multi</span>
+    </button>
+    <button id="tabTools" class="tab-item" onclick="showTab('tools')">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Tools</span>
+    </button>
+  </nav>
+</div>
+
+<!-- Native-style Reusable Slide-Up Sheet -->
+<div id="sheetBackdrop" class="sheet-backdrop" onclick="if(event.target===this)closeSheet()">
+  <div class="sheet">
+    <div class="sheet-grab"></div>
+    <div id="sheetBody"></div>
   </div>
 </div>
 
-<!-- Cloud Cockpit -->
-<div id="viewCockpit" class="wrap hidden">
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <strong id="gameTitle" style="font-size:16px;letter-spacing:1px;">LEGENDS</strong>
-      <span id="quotaBadge" style="font-size:12px;color:var(--muted);font-weight:700;">Cloud Ready</span>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <button class="btn" onclick="sendAction('run_all_farm')">Full Farm</button>
-      <button class="btn ghost" onclick="sendAction('run_story')">Story</button>
-      <button class="btn ghost" onclick="sendAction('run_events')">Events</button>
-      <button class="btn danger" onclick="stopFarm()">Stop</button>
-    </div>
-    <div id="logBox" class="log"></div>
-  </div>
-</div>
+<!-- Hidden File Picker -->
+<input id="fileImport" type="file" style="display:none;" onchange="handleFilePicked(event)" />
 
-<!-- Discord Update Pop-Up (APK / IPA) -->
-<div id="updateModal" class="modal-bg hidden">
-  <div class="modal">
-    <h3 style="margin:0 0 8px;font-size:18px;font-weight:900;">Update Available</h3>
-    <p id="updText" style="margin:0 0 18px;color:var(--muted);font-size:13.5px;line-height:1.5;">
-      A new LegendX update is available! Please download the latest version from our Discord server.
-    </p>
-    <div style="display:flex;gap:10px;">
-      <button class="btn ghost" style="flex:1;" onclick="document.getElementById('updateModal').classList.add('hidden')">Later</button>
-      <button id="btnOpenDiscord" class="btn" style="flex:2;" onclick="openDiscord()">Download on Discord</button>
-    </div>
-  </div>
-</div>
+<!-- Toast -->
+<div id="toast"></div>
 
 <script>
-const APP_VERSION = '2.0.2';
-const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+const APP_VERSION = '2.0.3';
+const SERVER_URL = 'https://94.130.238.182:8787';
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PLATFORM = IS_IOS ? 'ios' : 'android';
-let discordInviteUrl = '';
-let activeGame = 'dbl';
-let seq = 0;
-let pollActive = false;
+const HAS_IOS_NATIVE = Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.LegendXNative);
+const HAS_ANDROID_NATIVE = Boolean(window.AndroidBridge);
 
 function getHwid() {
-  let id = localStorage.getItem('lgx_mobile_hwid');
+  let id = localStorage.getItem('lx_hwid');
   if (!id) {
-    id = 'MOB-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24).toUpperCase();
-    localStorage.setItem('lgx_mobile_hwid', id);
+    id = 'MOB-' + PLATFORM.toUpperCase() + '-' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '').slice(0, 16) : Math.random().toString(36).slice(2, 18)).toUpperCase();
+    localStorage.setItem('lx_hwid', id);
   }
   return id;
 }
-function getBaseUrl() {
-  const saved = localStorage.getItem('lgx_server_url');
-  if (saved) return saved.replace(/\/+$/, '');
-  if (location.protocol.startsWith('http')) return location.origin;
-  return '';
-}
-function parseVer(v) { return String(v||'0').split('.').map(n => parseInt(n, 10) || 0); }
-function isNewer(remote, local) {
-  const a = parseVer(remote), b = parseVer(local);
-  for (let i = 0; i < 3; i++) { if ((a[i]||0) !== (b[i]||0)) return (a[i]||0) > (b[i]||0); }
-  return false;
-}
+const HWID = getHwid();
 
-async function checkMobileUpdate() {
-  const base = getBaseUrl();
-  if (!base) return;
-  try {
-    const r = await fetch(`${base}/api/client/version?platform=${PLATFORM}`).then(x => x.json());
-    if (r && r.ok && isNewer(r.version, APP_VERSION)) {
-      discordInviteUrl = r.discord_invite || `${base}/api/client/download?platform=${PLATFORM}`;
-      document.getElementById('updText').textContent =
-        `LegendX v${r.version} is now available! Please download the new update from the Discord server.`;
-      document.getElementById('updateModal').classList.remove('hidden');
+const state = {
+  token: localStorage.getItem('lx_token') || '',
+  license: null,
+  game: localStorage.getItem('lx_game') || 'dbl',
+  loadedSave: '',
+  busy: false,
+  cursor: 0,
+  pollActive: false,
+  pollTimer: null,
+  events: [],
+  banners: [],
+  roster: [],
+  pickedRoster: [],
+  settings: {},
+  mfSelected: [],
+  mfConc: 3,
+  authMode: 'login',
+  lastChallenge: '',
+};
+
+/* ---------------- Native iOS/Android Bridge Helpers ---------------- */
+const _nativePending = {};
+let _nativeSeq = 0;
+
+window.__onNativeHttp = function(reqId, res) {
+  const cb = _nativePending[reqId];
+  if (cb) {
+    delete _nativePending[reqId];
+    cb.resolve(res);
+  }
+};
+window.__onNativeMsg = function(reqId, res) {
+  const cb = _nativePending[reqId];
+  if (cb) {
+    delete _nativePending[reqId];
+    cb.resolve(res);
+  }
+};
+window.__onNativeChallengeResult = function(cid, token, error) {
+  api('/api/engine/challenge-response', {
+    method: 'POST',
+    body: JSON.stringify({ challenge_id: cid, game: state.game, token: token || '', error: error || '' }),
+  }).catch(() => {});
+  if (token) {
+    appendLog('ok', 'Verification completed — resuming cloud action...');
+    toast('Verification completed!');
+  } else if (error) {
+    appendLog('warn', 'Verification cancelled: ' + error);
+  }
+};
+
+function callIosNative(op, payload, expectCallback = false) {
+  return new Promise((resolve, reject) => {
+    if (!HAS_IOS_NATIVE) return reject(new Error('iOS native bridge unavailable'));
+    const id = 'nx_' + (++_nativeSeq);
+    if (expectCallback) {
+      const timer = setTimeout(() => {
+        if (_nativePending[id]) {
+          delete _nativePending[id];
+          reject(new Error('Native request timed out'));
+        }
+      }, (payload && payload.timeoutMs ? payload.timeoutMs : 30000) + 5000);
+      _nativePending[id] = {
+        resolve: (val) => { clearTimeout(timer); resolve(val); },
+      };
     }
-  } catch (_) {}
-}
-function openDiscord() {
-  if (discordInviteUrl) window.open(discordInviteUrl, '_blank');
-  document.getElementById('updateModal').classList.add('hidden');
+    window.webkit.messageHandlers.LegendXNative.postMessage(Object.assign({ id, op }, payload || {}));
+    if (!expectCallback) resolve({ ok: true });
+  });
 }
 
-function showView(id) {
-  for (const v of ['viewLogin', 'viewHub', 'viewCockpit']) document.getElementById(v).classList.add('hidden');
-  document.getElementById(id).classList.remove('hidden');
-  document.getElementById('btnLogout').classList.toggle('hidden', id === 'viewLogin');
-  document.getElementById('btnSwitch').classList.toggle('hidden', id !== 'viewCockpit');
-}
-function showHub() { pollActive = false; showView('viewHub'); }
-function logout() { pollActive = false; localStorage.removeItem('lgx_token'); showView('viewLogin'); }
-function addLog(msg) {
-  const box = document.getElementById('logBox');
-  const line = document.createElement('div');
-  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-  box.appendChild(line);
-  box.scrollTop = box.scrollHeight;
-}
+async function api(path, opts = {}) {
+  const url = SERVER_URL + path;
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  if (state.token) {
+    headers['Authorization'] = 'Bearer ' + state.token;
+    headers['X-HWID'] = HWID;
+  }
+  const method = (opts.method || 'GET').toUpperCase();
+  const timeoutMs = opts.timeoutMs || 25000;
 
-async function doLogin() {
-  const base = (document.getElementById('serverUrl').value.trim() || getBaseUrl()).replace(/\/+$/, '');
-  localStorage.setItem('lgx_server_url', base);
-  document.getElementById('loginErr').textContent = '';
+  if (HAS_IOS_NATIVE) {
+    const res = await callIosNative('http', {
+      url,
+      method,
+      headers,
+      body: opts.body ? String(opts.body) : '',
+      timeoutMs,
+      asBase64: false,
+    }, true);
+    if (res && res.error) throw new Error(res.error);
+    let data = {};
+    try { data = JSON.parse((res && res.text) || '{}'); } catch { data = {}; }
+    if (!res || !res.ok || data.ok === false) {
+      throw new Error(data.error || ('HTTP ' + ((res && res.status) || 0)));
+    }
+    return data;
+  }
+
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${base}/api/login`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({
-        email: document.getElementById('email').value.trim(),
-        password: document.getElementById('password').value,
-        hwid: getHwid(),
-      }),
-    }).then(r => r.json());
-    if (!res.ok) throw new Error(res.error || 'Login failed');
-    localStorage.setItem('lgx_token', res.token);
-    checkMobileUpdate();
-    showHub();
-  } catch (e) { document.getElementById('loginErr').textContent = e.message; }
-}
-
-function openGame(game) {
-  activeGame = game;
-  seq = 0;
-  document.getElementById('gameTitle').textContent = game === 'dokkan' ? 'DBZ DOKKAN BATTLE' : 'DRAGON BALL LEGENDS';
-  document.getElementById('logBox').innerHTML = '';
-  showView('viewCockpit');
-  pollActive = true;
-  pollLoop();
-}
-
-async function sendAction(action) {
-  const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
-  await fetch(`${base}/api/engine/submit`, {
-    method: 'POST',
-    headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
-    body: JSON.stringify({ action, game: activeGame, payload: {} }),
-  });
-  addLog('Queued: ' + action);
-}
-async function stopFarm() {
-  const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
-  await fetch(`${base}/api/engine/stop`, {
-    method: 'POST',
-    headers: {'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
-    body: JSON.stringify({ game: activeGame }),
-  });
-  addLog('Stop requested.');
-}
-async function pollLoop() {
-  while (pollActive) {
-    try {
-      const base = getBaseUrl(), token = localStorage.getItem('lgx_token');
-      const r = await fetch(`${base}/api/engine/events?since=${seq}&wait=1.5&game=${activeGame}`, {
-        headers: {'Authorization':'Bearer '+token, 'X-HWID':getHwid(), 'X-Game':activeGame},
-      }).then(x => x.json());
-      if (r && r.next_seq) seq = r.next_seq;
-      for (const ev of (r.events || [])) {
-        if (ev.type === 'log' && ev.message) addLog(ev.message);
-        if (ev.type === 'action_failed' && ev.error) addLog('ERROR: ' + ev.error);
-      }
-    } catch (_) { await new Promise(r => setTimeout(r, 2000)); }
+    const r = await fetch(url, Object.assign({}, opts, { headers, signal: ctrl.signal }));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
+    return data;
+  } finally {
+    clearTimeout(tm);
   }
 }
 
-document.getElementById('serverUrl').value = getBaseUrl();
-checkMobileUpdate();
-if (localStorage.getItem('lgx_token')) showHub();
+async function loadPinnedImg(imgEl, path) {
+  if (!imgEl || !path) return;
+  const full = path.startsWith('https://') ? path : (SERVER_URL + path);
+  if (!HAS_IOS_NATIVE) {
+    imgEl.src = full;
+    return;
+  }
+  try {
+    const res = await callIosNative('http', {
+      url: full, method: 'GET', headers: {}, body: '', timeoutMs: 12000, asBase64: true,
+    }, true);
+    if (res && res.ok && res.b64) {
+      imgEl.src = 'data:' + (res.contentType || 'image/png') + ';base64,' + res.b64;
+    }
+  } catch {}
+}
+
+function startNativeRelay(tok) {
+  try {
+    if (HAS_IOS_NATIVE) callIosNative('startRelay', { token: tok || state.token, hwid: HWID });
+    else if (HAS_ANDROID_NATIVE && window.AndroidBridge.startRelay) window.AndroidBridge.startRelay(tok || state.token, HWID);
+    const lbl = document.getElementById('lblRelayState');
+    if (lbl) lbl.textContent = 'Connected via Phone IP (' + PLATFORM.toUpperCase() + ')';
+  } catch {}
+}
+function stopNativeRelay() {
+  try {
+    if (HAS_IOS_NATIVE) callIosNative('stopRelay', {});
+    else if (HAS_ANDROID_NATIVE && window.AndroidBridge.stopRelay) window.AndroidBridge.stopRelay();
+  } catch {}
+}
+
+function openExternalUrl(url) {
+  if (!url) return;
+  if (HAS_IOS_NATIVE) callIosNative('openExternal', { url });
+  else window.open(url, '_blank');
+}
+
+/* ---------------- Toast & Bottom Sheet UI ---------------- */
+let _toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = String(msg || '');
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+function openSheet(html) {
+  document.getElementById('sheetBody').innerHTML = html;
+  document.getElementById('sheetBackdrop').classList.add('open');
+}
+function closeSheet() {
+  document.getElementById('sheetBackdrop').classList.remove('open');
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showConfirmSheet({ title, body, okText = 'Confirm', danger = false, onOk }) {
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">${esc(title)}</div>
+    <div class="sub" style="margin-bottom:18px;font-size:13.5px;color:#334155;">${esc(body)}</div>
+    <div class="grid-2">
+      <button class="btn ghost" onclick="closeSheet()">Cancel</button>
+      <button id="btnSheetConfirm" class="btn ${danger ? 'danger' : ''}">${esc(okText)}</button>
+    </div>
+  `);
+  document.getElementById('btnSheetConfirm').onclick = () => {
+    closeSheet();
+    if (onOk) onOk();
+  };
+}
+
+/* ---------------- Local Saves (Isolated DBL / DBD) ---------------- */
+function saveKey() { return state.game === 'dokkan' ? 'lx_saves_dbd' : 'lx_saves_dbl'; }
+function getSaves() { try { return JSON.parse(localStorage.getItem(saveKey()) || '{}'); } catch { return {}; } }
+function setSaves(obj) { localStorage.setItem(saveKey(), JSON.stringify(obj)); }
+
+function putSaveFromBundle(bundle) {
+  if (!bundle || !bundle.save_name || !bundle.files) return;
+  const all = getSaves();
+  all[bundle.save_name] = {
+    name: bundle.save_name,
+    game: state.game,
+    region: bundle.region || 'gb',
+    platform: bundle.platform || PLATFORM,
+    files: bundle.files,
+    updatedAt: new Date().toISOString(),
+  };
+  setSaves(all);
+  if (HAS_IOS_NATIVE) {
+    callIosNative('syncDocSave', { game: state.game, name: bundle.save_name, content: JSON.stringify(all[bundle.save_name], null, 2) });
+  }
+  renderSaves();
+  renderMfToggles();
+}
+
+function buildExportContent(entry) {
+  const files = entry && entry.files ? entry.files : {};
+  if (state.game === 'dbl' && files['ecd1bb8b626d380e93748523485ef051']) {
+    return { filename: entry.name + '.ecd', content: files['ecd1bb8b626d380e93748523485ef051'], isB64: true };
+  }
+  return { filename: entry.name + '_' + state.game + '.json', content: JSON.stringify(entry, null, 2), isB64: false };
+}
+
+async function exportSave(name) {
+  const all = getSaves();
+  const entry = all[name];
+  if (!entry) return;
+  const { filename, content, isB64 } = buildExportContent(entry);
+  const plainText = isB64 ? JSON.stringify(entry, null, 2) : content;
+  if (HAS_IOS_NATIVE) {
+    await callIosNative('exportFile', { filename: name + '.json', content: JSON.stringify(entry, null, 2) }, true);
+    return;
+  }
+  if (HAS_ANDROID_NATIVE && window.AndroidBridge.exportFile) {
+    const out = window.AndroidBridge.exportFile(filename, plainText);
+    toast(out && out.startsWith('ERR:') ? out : ('Saved to ' + out));
+    return;
+  }
+  const blob = new Blob([plainText], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name + '.json';
+  a.click();
+}
+
+/* ---------------- Auth & Licensing ---------------- */
+function setAuthTab(m) {
+  state.authMode = m;
+  document.getElementById('authTabLogin').classList.toggle('active', m === 'login');
+  document.getElementById('authTabAct').classList.toggle('active', m === 'activate');
+  document.getElementById('authKeyWrap').style.display = m === 'activate' ? 'block' : 'none';
+  document.getElementById('btnAuthGo').textContent = m === 'activate' ? 'Activate & Sign In' : 'Sign In';
+  document.getElementById('authErr').textContent = '';
+}
+
+async function submitAuth() {
+  const btn = document.getElementById('btnAuthGo');
+  const errEl = document.getElementById('authErr');
+  errEl.textContent = '';
+  const email = document.getElementById('inpEmail').value.trim();
+  const password = document.getElementById('inpPass').value;
+  const key = document.getElementById('inpKey').value.trim().toUpperCase();
+  btn.disabled = true;
+  try {
+    const ep = state.authMode === 'activate' ? '/api/activate' : '/api/login';
+    const body = state.authMode === 'activate'
+      ? { license_key: key, email, password, hwid: HWID }
+      : { email, password, hwid: HWID };
+    const res = await api(ep, { method: 'POST', body: JSON.stringify(body) });
+    state.token = res.token || '';
+    state.license = res.license || {};
+    localStorage.setItem('lx_token', state.token);
+    startNativeRelay(state.token);
+    enterHub();
+    checkMobileUpdate(false);
+  } catch (e) {
+    errEl.textContent = e.message || String(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function openForgotSheet() {
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Reset Password</div>
+    <div class="sub" style="margin-bottom:14px;">Enter your email and license key to set a new password.</div>
+    <div class="field"><label>Email</label><input id="fpEmail" class="inp" type="email" value="${esc(document.getElementById('inpEmail').value)}" /></div>
+    <div class="field"><label>License Key</label><input id="fpKey" class="inp" placeholder="LX-XXXX-XXXX" autocapitalize="characters" /></div>
+    <div class="field"><label>New Password (6+ chars)</label><input id="fpNewPass" class="inp" type="password" /></div>
+    <div id="fpErr" class="sub" style="color:var(--bad);margin-bottom:10px;font-weight:700;"></div>
+    <button class="btn" onclick="submitForgotReset()">Update Password</button>
+  `);
+}
+async function submitForgotReset() {
+  const email = document.getElementById('fpEmail').value.trim();
+  const license_key = document.getElementById('fpKey').value.trim().toUpperCase();
+  const new_password = document.getElementById('fpNewPass').value;
+  const errEl = document.getElementById('fpErr');
+  errEl.textContent = '';
+  try {
+    const f = await api('/api/forgot-password', { method: 'POST', body: JSON.stringify({ email, license_key }) });
+    await api('/api/reset-password', { method: 'POST', body: JSON.stringify({ email, reset_token: f.reset_token, new_password }) });
+    closeSheet();
+    toast('Password updated! You can sign in now.');
+  } catch (e) {
+    errEl.textContent = e.message || String(e);
+  }
+}
+
+function signOut() {
+  closeSheet();
+  stopEventsPolling();
+  stopNativeRelay();
+  localStorage.removeItem('lx_token');
+  state.token = '';
+  state.license = null;
+  state.loadedSave = '';
+  showScreen('scrAuth');
+}
+
+function openAccountSheet() {
+  const lic = state.license || {};
+  const tier = lic.max_concurrent || 10;
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:12px;">Account &amp; Plan</div>
+    <div class="card" style="background:var(--bg);margin-bottom:14px;">
+      <div class="setting-row"><span class="sub">Email</span><span style="font-weight:800;font-size:13px;">${esc(lic.email || '—')}</span></div>
+      <div class="setting-row"><span class="sub">Plan Limit</span><span style="font-weight:800;font-size:13px;">${tier} Accounts (Shared DBL + Dokkan)</span></div>
+      <div class="setting-row"><span class="sub">Expires</span><span style="font-weight:800;font-size:13px;">${esc(lic.expires_at_utc || lic.remaining_text || 'Active')}</span></div>
+      <div class="setting-row"><span class="sub">Device HWID</span><span style="font-family:monospace;font-size:11px;">${esc(HWID)}</span></div>
+    </div>
+    <button class="btn ghost" style="margin-bottom:10px;" onclick="closeSheet();checkMobileUpdate(true)">Check for App Updates</button>
+    <button class="btn danger" onclick="signOut()">Sign Out</button>
+  `);
+}
+
+/* ---------------- Screens & Game Hub ---------------- */
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function enterHub() {
+  const tier = (state.license && state.license.max_concurrent) || 10;
+  document.getElementById('hubTier').textContent = tier + ' Slots';
+  stopEventsPolling();
+  showScreen('scrHub');
+}
+
+function selectGame(game) {
+  state.game = (game === 'dokkan') ? 'dokkan' : 'dbl';
+  localStorage.setItem('lx_game', state.game);
+  state.loadedSave = '';
+  state.busy = false;
+  state.events = [];
+  state.banners = [];
+  state.roster = [];
+  state.mfSelected = Object.keys(getSaves());
+
+  const isDokkan = state.game === 'dokkan';
+  const pill = document.getElementById('btnGamePill');
+  pill.className = 'pill-btn ' + (isDokkan ? 'dokkan' : 'dbl');
+  document.getElementById('imgGamePill').src = isDokkan ? 'assets/dragon_stone.png' : 'assets/chrono_crystal.webp';
+  document.getElementById('txtGamePill').textContent = isDokkan ? 'DOKKAN' : 'LEGENDS';
+
+  document.getElementById('heroCurImg').src = isDokkan ? 'assets/dragon_stone.png' : 'assets/chrono_crystal.webp';
+  document.getElementById('heroCurLbl').textContent = isDokkan ? 'DRAGON STONES' : 'CHRONO CRYSTALS';
+  document.getElementById('heroStaminaLbl').textContent = isDokkan ? 'ACT' : 'ENERGY';
+  document.getElementById('cardDokkanTools').style.display = isDokkan ? 'block' : 'none';
+  document.getElementById('radarOutput').style.display = 'none';
+
+  applySummary({ loaded: false });
+  renderSaves();
+  renderMfToggles();
+  showScreen('scrMain');
+  showTab('home');
+  startEventsPolling();
+  submitAction('get_settings', {}, true);
+  refreshQuota();
+}
+
+function backToHub() {
+  api('/api/engine/unload', { method: 'POST', body: JSON.stringify({ game: 'all' }) }).catch(() => {});
+  enterHub();
+}
+
+function showTab(name) {
+  const map = { home: 'pgHome', saves: 'pgSaves', multi: 'pgMulti', tools: 'pgTools' };
+  const btnMap = { home: 'tabHome', saves: 'tabSaves', multi: 'tabMulti', tools: 'tabTools' };
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-item').forEach(b => b.classList.remove('active'));
+  document.getElementById(map[name]).classList.add('active');
+  document.getElementById(btnMap[name]).classList.add('active');
+  document.getElementById('mainScroll').scrollTop = 0;
+  if (name === 'multi') refreshQuota();
+}
+
+function setToolSub(name, btn) {
+  const map = { rewards: 'subRewards', events: 'subEvents', teams: 'subTeams', summons: 'subSummons', settings: 'subSettings' };
+  document.querySelectorAll('.tool-sub').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('#toolChips .chip').forEach(el => el.classList.remove('active'));
+  document.getElementById(map[name]).classList.add('active');
+  if (btn) btn.classList.add('active');
+}
+
+/* ---------------- Account Summary & Telemetry ---------------- */
+function applySummary(s) {
+  const d = s || {};
+  const loaded = Boolean(d.loaded);
+  const ind = document.getElementById('lblSaveStatus');
+  ind.classList.toggle('on', loaded);
+  ind.querySelector('span:last-child').textContent = loaded ? (state.loadedSave || d.player_name || d.name || 'Connected') : 'No Save';
+
+  document.getElementById('heroName').textContent = loaded ? (d.player_name || d.name || 'Player') : 'No Account Loaded';
+  document.getElementById('heroMeta').textContent = loaded ? ((d.rank != null ? ('Rank ' + d.rank) : 'Connected') + (state.loadedSave ? (' · ' + state.loadedSave) : '')) : 'Open Saves tab to load or create a save';
+  document.getElementById('heroBadge').textContent = loaded ? (state.busy ? 'FARMING' : 'CONNECTED') : 'OFFLINE';
+  document.getElementById('heroBadge').className = 'badge ' + (loaded ? (state.busy ? 'busy' : 'ok') : '');
+
+  document.getElementById('heroCurVal').textContent = Number(d.cc || d.stones || 0).toLocaleString();
+  document.getElementById('heroZeni').textContent = Number(d.zeni || 0).toLocaleString() + ' Zeni';
+  const reg = String(d.region || '').toUpperCase();
+  const plat = String(d.platform || '').toUpperCase();
+  document.getElementById('heroRegion').textContent = [reg, plat].filter(Boolean).join(' · ') || '—';
+
+  const stam = Number(d.stamina || 0);
+  const stamMax = Math.max(1, Number(d.stamina_max || 10));
+  document.getElementById('heroStaminaTxt').textContent = loaded ? (stam + ' / ' + stamMax) : '— / —';
+  document.getElementById('heroStaminaBar').style.width = loaded ? Math.min(100, Math.max(0, (stam / stamMax) * 100)) + '%' : '0%';
+
+  document.getElementById('btnUnloadTop').style.display = loaded ? 'inline-flex' : 'none';
+  updateActionButtons();
+}
+
+function updateActionButtons() {
+  const connected = document.getElementById('lblSaveStatus').classList.contains('on');
+  const pf = document.getElementById('btnPrimaryFarm');
+  if (state.busy) {
+    pf.disabled = false;
+    pf.className = 'btn danger';
+    pf.textContent = 'Stop Current Task';
+  } else {
+    pf.disabled = !connected;
+    pf.className = 'btn';
+    pf.textContent = 'Start Full Farm';
+  }
+  document.getElementById('btnQuickStory').disabled = !connected || state.busy;
+  document.getElementById('btnQuickEvents').disabled = !connected || state.busy;
+  document.getElementById('btnQuickClaims').disabled = !connected || state.busy;
+  document.querySelectorAll('.need-acc').forEach(b => { b.disabled = !connected || state.busy; });
+}
+
+/* ---------------- Actions & Polling ---------------- */
+async function submitAction(action, payload = {}, silent = false) {
+  if (!state.token) return;
+  try {
+    await api('/api/engine/submit', { method: 'POST', body: JSON.stringify({ game: state.game, action, payload }) });
+    if (!silent) appendLog('info', 'Queued: ' + action.replace(/_/g, ' '));
+  } catch (e) {
+    appendLog('err', action + ': ' + e.message);
+    toast(e.message);
+  }
+}
+
+function togglePrimaryFarm() {
+  if (state.busy) stopFarm();
+  else submitAction('run_all_farm', {});
+}
+
+async function stopFarm() {
+  try {
+    await api('/api/engine/stop', { method: 'POST', body: JSON.stringify({ game: state.game }) });
+    appendLog('warn', 'Stopping cleanly...');
+    toast('Stop requested');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function claimAllRewards() {
+  submitAction('accept_all_missions', {});
+  submitAction('accept_all_gifts', {});
+}
+
+function refreshAccountSummary(showToast = false) {
+  submitAction('account_summary', { refresh: true }, !showToast);
+}
+
+function startEventsPolling() {
+  stopEventsPolling();
+  state.pollActive = true;
+  state.cursor = 0;
+  const loop = async () => {
+    if (!state.pollActive || !state.token) return;
+    try {
+      const data = await api('/api/engine/events?since=' + state.cursor + '&wait=1.5&game=' + encodeURIComponent(state.game), { timeoutMs: 12000 });
+      if (data.cursor != null) state.cursor = data.cursor;
+      (data.events || []).forEach(handleEngineEvent);
+    } catch {}
+    if (state.pollActive) state.pollTimer = setTimeout(loop, 250);
+  };
+  loop();
+}
+function stopEventsPolling() {
+  state.pollActive = false;
+  clearTimeout(state.pollTimer);
+}
+
+function handleEngineEvent(ev) {
+  if (!ev) return;
+  const t = ev.type;
+  if (t === 'log') {
+    appendLog(ev.level || 'info', ev.message || '');
+    const ticker = document.getElementById('liveTicker');
+    if (ev.message && state.busy) {
+      ticker.style.display = 'block';
+      ticker.textContent = String(ev.message).slice(0, 90);
+    }
+  } else if (t === 'busy') {
+    state.busy = Boolean(ev.busy);
+    if (!state.busy) document.getElementById('liveTicker').style.display = 'none';
+    const b = document.getElementById('heroBadge');
+    if (document.getElementById('lblSaveStatus').classList.contains('on')) {
+      b.textContent = state.busy ? 'FARMING' : 'CONNECTED';
+      b.className = 'badge ' + (state.busy ? 'busy' : 'ok');
+    }
+    updateActionButtons();
+  } else if (t === 'save_sync' && ev.bundle) {
+    putSaveFromBundle(ev.bundle);
+    toast('Account saved to phone');
+  } else if (t === 'challenge') {
+    handleIncomingChallenge(ev);
+  } else if (t === 'action_finished') {
+    const a = ev.action;
+    const r = ev.result;
+    if (a === 'account_summary' || a === 'load_account' || a === 'create_fresh_account' || a === 'login_bandai' || a === 'load_ecd_bytes') {
+      if (a === 'create_fresh_account' || a === 'login_bandai' || a === 'load_account') {
+        refreshAccountSummary(false);
+      }
+      if (r && typeof r === 'object' && ('cc' in r || 'stones' in r || 'loaded' in r)) {
+        applySummary(r);
+      }
+    } else if (a === 'unload_account') {
+      state.loadedSave = '';
+      applySummary({ loaded: false });
+      renderSaves();
+    } else if (a === 'list_event_catalog') {
+      state.events = Array.isArray(r) ? r : [];
+      renderEventsList();
+    } else if (a === 'list_summon_portals') {
+      state.banners = Array.isArray(r) ? r : [];
+      renderSummonList();
+    } else if (a === 'list_roster') {
+      state.roster = Array.isArray(r) ? r : [];
+      renderRosterGrid();
+    } else if (a === 'stone_radar') {
+      renderStoneRadar(r);
+    } else if (a === 'get_settings' && r && typeof r === 'object') {
+      applySettingsToUi(r);
+    } else if (a === 'run_all_farm' || a === 'run_story' || a === 'run_events' || a === 'run_boss_rush' || a === 'accept_all_missions' || a === 'accept_all_gifts') {
+      refreshAccountSummary(false);
+    }
+  } else if (t === 'action_failed') {
+    appendLog('err', (ev.action || 'Action') + ' failed: ' + (ev.error || 'Error'));
+    toast(ev.error || 'Action failed');
+  } else if (t === 'multifarm_update') {
+    renderMultiStatus(ev);
+    refreshQuota();
+  } else if (t === 'backend_event' && ev.event && ev.event.type === 'account_summary') {
+    applySummary(ev.event.account || ev.event);
+  }
+}
+
+function handleIncomingChallenge(ev) {
+  const cid = ev.challenge_id || '';
+  const url = ev.url || '';
+  const kind = ev.kind || 'captcha';
+  if (!cid || !url || state.lastChallenge === cid) return;
+  state.lastChallenge = cid;
+
+  if (HAS_IOS_NATIVE) {
+    callIosNative('openChallenge', { cid, url, kind });
+    return;
+  }
+  if (HAS_ANDROID_NATIVE && window.AndroidBridge.openChallenge) {
+    window.AndroidBridge.openChallenge(cid, url, kind);
+    return;
+  }
+  // Browser fallback sheet
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Verification Required</div>
+    <div class="sub" style="margin-bottom:14px;">Tap Open Browser, solve verification, then tap Done.</div>
+    <button class="btn" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(url)}')">Open Verification Page</button>
+    <button class="btn ok" onclick="window.__onNativeChallengeResult('${esc(cid)}','solved','');closeSheet()">I Completed It</button>
+  `);
+}
+
+/* ---------------- Saves CRUD & Add Account Sheet ---------------- */
+function renderSaves() {
+  const list = document.getElementById('savesList');
+  const all = getSaves();
+  const names = Object.keys(all).sort((a, b) => a.localeCompare(b));
+  if (!names.length) {
+    list.innerHTML = `<div class="card" style="text-align:center;padding:28px 16px;">
+      <div style="font-weight:800;font-size:15px;margin-bottom:4px;">No Saves Yet</div>
+      <div class="sub" style="margin-bottom:14px;">Create a new account or import an existing save file</div>
+      <button class="btn sm" onclick="openAddAccountSheet()">+ Add First Account</button>
+    </div>`;
+    return;
+  }
+  list.innerHTML = names.map(n => {
+    const it = all[n];
+    const isLoaded = state.loadedSave === n;
+    return `<div class="save-card ${isLoaded ? 'loaded' : ''}">
+      <div class="save-info" onclick="loadSave('${esc(n)}')">
+        <div class="save-name">${esc(n)} ${isLoaded ? '<span class="badge ok" style="margin-left:4px;">ACTIVE</span>' : ''}</div>
+        <div class="save-meta">${esc(String(it.region || 'gb').toUpperCase())} &bull; ${esc(String(it.platform || '').toUpperCase() || 'MOBILE')}</div>
+      </div>
+      <div class="save-actions">
+        <button class="btn ${isLoaded ? 'ok' : ''} sm" onclick="loadSave('${esc(n)}')">${isLoaded ? 'Loaded' : 'Load'}</button>
+        <button class="btn ghost sm" onclick="openSaveMenu('${esc(n)}')">&bull;&bull;&bull;</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function openSaveMenu(name) {
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:14px;">${esc(name)}</div>
+    <button class="btn" style="margin-bottom:8px;" onclick="closeSheet();loadSave('${esc(name)}')">Load This Account</button>
+    <button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();exportSave('${esc(name)}')">Save / Share File</button>
+    <button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();linkBandaiFor('${esc(name)}')">Link to Bandai Namco ID</button>
+    <button class="btn danger" onclick="confirmDeleteSave('${esc(name)}')">Delete Save</button>
+  `);
+}
+
+function confirmDeleteSave(name) {
+  showConfirmSheet({
+    title: 'Delete "' + name + '"?',
+    body: 'This removes the save from this phone. Export a backup first if needed.',
+    okText: 'Delete',
+    danger: true,
+    onOk: () => {
+      const all = getSaves();
+      delete all[name];
+      setSaves(all);
+      if (HAS_IOS_NATIVE) callIosNative('deleteDocSave', { game: state.game, name });
+      if (state.loadedSave === name) unloadAccount();
+      renderSaves();
+      renderMfToggles();
+      toast('Deleted ' + name);
+    },
+  });
+}
+
+function openAddAccountSheet() {
+  const isDokkan = state.game === 'dokkan';
+  const regionHtml = isDokkan
+    ? `<div class="field"><label>Region (Dokkan Creation)</label><select id="naRegion" class="sel" disabled><option value="gb" selected>Global (JP uses Import File)</option></select></div>`
+    : `<div class="field"><label>Region</label><select id="naRegion" class="sel"><option value="gb">Global</option><option value="jp">Japan</option></select></div>`;
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:10px;">Add ${isDokkan ? 'Dokkan' : 'Legends'} Account</div>
+    <div class="seg">
+      <button id="addTabNew" class="active" onclick="switchAddTab('new')">Create New</button>
+      <button id="addTabImp" onclick="switchAddTab('import')">Import File</button>
+      <button id="addTabBn" onclick="switchAddTab('bandai')">Bandai ID</button>
+    </div>
+
+    <div id="addPanelNew">
+      <div class="field"><label>Save Name</label><input id="naName" class="inp" placeholder="my_account" autocapitalize="none" /></div>
+      ${regionHtml}
+      <div class="field"><label>Platform</label><select id="naPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <button class="btn" onclick="submitCreateAccount()">Create Account</button>
+    </div>
+
+    <div id="addPanelImp" style="display:none;">
+      <div class="field"><label>Save Name</label><input id="impName" class="inp" placeholder="imported_save" autocapitalize="none" /></div>
+      <div class="field"><label>Region</label><select id="impReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
+      <div class="field"><label>Platform</label><select id="impPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <button class="btn" onclick="triggerImportFile()">Choose File (${isDokkan ? '.json / .txt' : 'ECD / .json'})</button>
+    </div>
+
+    <div id="addPanelBn" style="display:none;">
+      <div class="sub" style="margin-bottom:10px;">Opens in-app Bandai Namco sign-in to transfer an existing account directly onto your phone.</div>
+      <div class="field"><label>Save Name</label><input id="bnName" class="inp" placeholder="bandai_main" autocapitalize="none" /></div>
+      <div class="field"><label>Region</label><select id="bnReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
+      <div class="field"><label>Platform</label><select id="bnPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <button class="btn" onclick="submitBandaiLogin()">Sign In with Bandai ID</button>
+    </div>
+  `);
+}
+
+function switchAddTab(tab) {
+  document.getElementById('addTabNew').classList.toggle('active', tab === 'new');
+  document.getElementById('addTabImp').classList.toggle('active', tab === 'import');
+  document.getElementById('addTabBn').classList.toggle('active', tab === 'bandai');
+  document.getElementById('addPanelNew').style.display = tab === 'new' ? 'block' : 'none';
+  document.getElementById('addPanelImp').style.display = tab === 'import' ? 'block' : 'none';
+  document.getElementById('addPanelBn').style.display = tab === 'bandai' ? 'block' : 'none';
+}
+
+function submitCreateAccount() {
+  const save_name = document.getElementById('naName').value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!save_name) return toast('Enter a save name first');
+  const region = state.game === 'dokkan' ? 'gb' : document.getElementById('naRegion').value;
+  const platform = document.getElementById('naPlat').value;
+  state.loadedSave = save_name;
+  closeSheet();
+  showTab('home');
+  submitAction('create_fresh_account', { save_name, region, platform });
+}
+
+function submitBandaiLogin() {
+  const save_name = document.getElementById('bnName').value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!save_name) return toast('Enter a save name first');
+  const region = document.getElementById('bnReg').value;
+  const platform = document.getElementById('bnPlat').value;
+  state.loadedSave = save_name;
+  closeSheet();
+  showTab('home');
+  submitAction('login_bandai', { save_name, region, platform });
+}
+
+function linkBandaiFor(name) {
+  if (state.loadedSave !== name) loadSave(name);
+  submitAction('link_bandai', {});
+}
+
+let _pendingImp = {};
+function triggerImportFile() {
+  const save_name = (document.getElementById('impName').value.trim() || ('import_' + Date.now())).replace(/[^A-Za-z0-9_-]/g, '_');
+  _pendingImp = {
+    save_name,
+    region: document.getElementById('impReg').value,
+    platform: document.getElementById('impPlat').value,
+  };
+  document.getElementById('fileImport').value = '';
+  document.getElementById('fileImport').click();
+}
+function handleFilePicked(ev) {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const arr = new Uint8Array(reader.result);
+    let text = '';
+    try { text = new TextDecoder().decode(arr); } catch {}
+    // Check if full LegendX exported JSON save bundle
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.files && typeof parsed.files === 'object') {
+        const name = _pendingImp.save_name || parsed.name || 'imported';
+        parsed.name = name;
+        putSaveFromBundle({ save_name: name, region: parsed.region || _pendingImp.region, platform: parsed.platform || _pendingImp.platform, files: parsed.files });
+        closeSheet();
+        loadSave(name);
+        return;
+      }
+    } catch {}
+    let bin = '';
+    for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+    const b64 = btoa(bin);
+    state.loadedSave = _pendingImp.save_name;
+    closeSheet();
+    showTab('home');
+    submitAction('load_ecd_bytes', {
+      save_name: _pendingImp.save_name,
+      region: _pendingImp.region,
+      platform: _pendingImp.platform,
+      ecd_b64: b64,
+    });
+  };
+  reader.readAsArrayBuffer(f);
+}
+
+function loadSave(name) {
+  const all = getSaves();
+  const entry = all[name];
+  if (!entry) return;
+  state.loadedSave = name;
+  renderSaves();
+  submitAction('load_account', { save_name: name, save_bundle: entry });
+}
+
+function unloadAccount() {
+  state.loadedSave = '';
+  applySummary({ loaded: false });
+  renderSaves();
+  submitAction('unload_account', {}, true);
+}
+
+/* ---------------- Multi-Farm ---------------- */
+async function refreshQuota() {
+  if (!state.token) return;
+  try {
+    const q = await api('/api/engine/quota', { timeoutMs: 8000 });
+    const max = Number(q.max_concurrent || 10);
+    const used = Number(q.total_used || 0);
+    const pct = Math.min(100, Math.round((used / Math.max(1, max)) * 100));
+    document.getElementById('lblQuotaCount').textContent = used + ' / ' + max + ' Used';
+    document.getElementById('barQuota').style.width = pct + '%';
+    document.getElementById('lblQuotaSub').textContent = 'Legends: ' + (q.used_dbl || 0) + '  |  Dokkan: ' + (q.used_dokkan || 0) + '  |  Free: ' + (q.remaining || 0);
+  } catch {}
+}
+
+function stepWorkers(delta) {
+  const max = Number((state.license && state.license.max_concurrent) || 10);
+  state.mfConc = Math.max(1, Math.min(max, state.mfConc + delta));
+  document.getElementById('mfConcVal').textContent = String(state.mfConc);
+}
+
+function renderMfToggles() {
+  const wrap = document.getElementById('mfSaveToggles');
+  const all = getSaves();
+  const names = Object.keys(all).sort((a, b) => a.localeCompare(b));
+  if (!names.length) {
+    wrap.innerHTML = '<div class="sub">Add saved accounts in the Saves tab first.</div>';
+    return;
+  }
+  const selSet = new Set(state.mfSelected);
+  wrap.innerHTML = names.map(n => `
+    <div class="setting-row">
+      <div>
+        <div style="font-size:14px;font-weight:800;">${esc(n)}</div>
+        <div class="sub">${esc(String(all[n].region || 'gb').toUpperCase())}</div>
+      </div>
+      <label class="switch"><input type="checkbox" ${selSet.has(n) ? 'checked' : ''} onchange="toggleMfSave('${esc(n)}', this.checked)" /><span class="slider"></span></label>
+    </div>
+  `).join('');
+}
+function toggleMfSave(name, checked) {
+  const set = new Set(state.mfSelected);
+  if (checked) set.add(name); else set.delete(name);
+  state.mfSelected = Array.from(set);
+}
+function toggleAllMfSaves() {
+  const names = Object.keys(getSaves());
+  state.mfSelected = state.mfSelected.length === names.length ? [] : names;
+  renderMfToggles();
+}
+async function startMultiFarm() {
+  const all = getSaves();
+  const saves = state.mfSelected.filter(n => all[n]);
+  if (!saves.length) return toast('Select at least 1 save');
+  const save_bundles = {};
+  saves.forEach(n => { save_bundles[n] = all[n]; });
+  try {
+    await api('/api/engine/multifarm/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        game: state.game,
+        saves,
+        save_bundles,
+        mode: document.getElementById('mfMode').value,
+        concurrency: state.mfConc,
+        claim_after: document.getElementById('mfClaimAfter').checked,
+      }),
+    });
+    toast('Multi-Farm started (' + saves.length + ' saves)');
+    appendLog('ok', '[Multi] Started ' + saves.length + ' saves.');
+    refreshQuota();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+async function stopMultiFarm() {
+  try {
+    await api('/api/engine/multifarm/stop', { method: 'POST', body: JSON.stringify({ game: state.game }) });
+    toast('Stopping Multi-Farm...');
+    refreshQuota();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function renderMultiStatus(ev) {
+  if (ev.message) appendLog('info', '[Multi] ' + ev.message);
+}
+
+/* ---------------- Tools: Events, Box/Teams, Summons, Dokkan Radar, Settings ---------------- */
+function renderEventsList() {
+  const wrap = document.getElementById('eventsList');
+  const q = (document.getElementById('inpEventSearch').value || '').trim().toLowerCase();
+  const items = state.events.filter(it => {
+    const txt = (String(it.id || it.stage_id || '') + ' ' + String(it.name || it.title || '')).toLowerCase();
+    return !q || txt.includes(q);
+  }).slice(0, 60);
+  if (!items.length) {
+    wrap.innerHTML = '<div class="sub">No matching events loaded yet.</div>';
+    return;
+  }
+  wrap.innerHTML = items.map(it => {
+    const sid = it.stage_id || it.id || 0;
+    const title = it.name || it.title || ('Stage #' + sid);
+    return `<div class="save-card" style="padding:12px;">
+      <div class="save-info">
+        <div class="save-name" style="font-size:13.5px;">${esc(title)}</div>
+        <div class="save-meta">Stage ID: ${esc(sid)}</div>
+      </div>
+      <button class="btn sm" onclick="openStageSheet(${Number(sid)}, '${esc(title)}')">Run</button>
+    </div>`;
+  }).join('');
+}
+
+function openStageSheet(stageId, title) {
+  openSheet(`
+    <div style="font-size:17px;font-weight:900;margin-bottom:4px;">${esc(title)}</div>
+    <div class="sub" style="margin-bottom:14px;">Stage #${stageId}</div>
+    <div class="field"><label>Difficulty</label><select id="stDiff" class="sel"><option value="NORMAL">Normal</option><option value="HARD">Hard</option><option value="Z-HARD">Z-Hard</option><option value="SUPER">Super</option></select></div>
+    <div class="field"><label>Repeat Count</label><input id="stCnt" class="inp" type="number" min="1" max="500" value="5" /></div>
+    <div class="grid-2">
+      <button class="btn ghost" onclick="closeSheet();submitAction('run_stage_repeated',{stage_id:${stageId},difficulty:document.getElementById('stDiff').value,count:Number(document.getElementById('stCnt').value||1)})">Repeat Stage</button>
+      <button class="btn" onclick="closeSheet();submitAction('automissions',{stage_id:${stageId},difficulty:document.getElementById('stDiff').value,count:Number(document.getElementById('stCnt').value||1),claim_every:25})">Auto-Missions</button>
+    </div>
+  `);
+}
+
+function loadTeamsAndBox() {
+  state.pickedRoster = [];
+  submitAction('list_roster', {});
+  submitAction('list_teams', {});
+}
+
+function renderRosterGrid() {
+  const wrap = document.getElementById('rosterWrap');
+  const grid = document.getElementById('rosterGrid');
+  if (!state.roster.length) {
+    wrap.style.display = 'block';
+    grid.innerHTML = '<div class="sub">Box is empty.</div>';
+    return;
+  }
+  wrap.style.display = 'block';
+  const maxPick = state.game === 'dokkan' ? 6 : 6;
+  document.getElementById('lblRosterTitle').textContent = 'Box (' + state.roster.length + ') · Pick ' + state.pickedRoster.length + '/' + maxPick;
+  grid.innerHTML = '';
+  state.roster.slice(0, 90).forEach(u => {
+    const uid = Number(u.id || u.character_id || u.card_id || 0);
+    const cid = String(u.card_id || u.character_id || u.id || '');
+    const card = document.createElement('div');
+    card.className = 'unit-card' + (state.pickedRoster.includes(uid) ? ' picked' : '');
+    const img = document.createElement('img');
+    img.src = 'assets/LegendX_logo.png';
+    if (state.game === 'dokkan' && cid) {
+      loadPinnedImg(img, '/api/assets/card/' + cid + '.png');
+    }
+    const nm = document.createElement('div');
+    nm.className = 'unit-name';
+    nm.textContent = String(u.name || ('ID ' + uid));
+    card.appendChild(img);
+    card.appendChild(nm);
+    card.onclick = () => {
+      if (state.pickedRoster.includes(uid)) {
+        state.pickedRoster = state.pickedRoster.filter(x => x !== uid);
+      } else if (state.pickedRoster.length < maxPick) {
+        state.pickedRoster.push(uid);
+      }
+      renderRosterGrid();
+    };
+    grid.appendChild(card);
+  });
+}
+
+function applyPickedTeam() {
+  if (!state.pickedRoster.length) return toast('Tap units above to select a team first');
+  submitAction('build_team', { party_id: 0, party_name: 'LegendX', character_ids: state.pickedRoster });
+}
+
+function renderSummonList() {
+  const wrap = document.getElementById('summonList');
+  if (!state.banners.length) {
+    wrap.innerHTML = '<div class="card"><div class="sub">No active summon banners found.</div></div>';
+    return;
+  }
+  wrap.innerHTML = '';
+  state.banners.forEach(b => {
+    const gid = Number(b.id || b.gasha_id || 0);
+    const title = b.name || b.title || ('Banner #' + gid);
+    const cost = Number(b.cost || b.multi_cost || 50);
+    const div = document.createElement('div');
+    div.className = 'banner-card';
+    if (b.banner_url) {
+      const im = document.createElement('img');
+      im.className = 'banner-img';
+      loadPinnedImg(im, '/api/assets/banner?url=' + encodeURIComponent(b.banner_url));
+      div.appendChild(im);
+    }
+    const body = document.createElement('div');
+    body.className = 'banner-body';
+    body.innerHTML = `
+      <div style="font-size:15px;font-weight:800;margin-bottom:4px;">${esc(title)}</div>
+      <div class="sub" style="margin-bottom:10px;">ID #${gid} &bull; Multi Cost: ${cost}</div>
+      <button class="btn sm" onclick="confirmSummon(${gid}, '${esc(title)}', ${cost})">Summon x1 Multi</button>
+    `;
+    div.appendChild(body);
+    wrap.appendChild(div);
+  });
+}
+
+function confirmSummon(gid, title, cost) {
+  const unit = state.game === 'dokkan' ? 'Dragon Stones' : 'Chrono Crystals';
+  showConfirmSheet({
+    title: 'Confirm Summon',
+    body: `Spend ${cost} ${unit} on "${title}"?`,
+    okText: `Summon (-${cost})`,
+    onOk: () => submitAction('execute_summons', { gasha_id: gid, count: 1, course: 2, confirmed: true, confirmed_cost: cost }),
+  });
+}
+
+function runStoneRadar() {
+  submitAction('stone_radar', {});
+}
+function renderStoneRadar(r) {
+  const el = document.getElementById('radarOutput');
+  if (!r || typeof r !== 'object') return;
+  el.style.display = 'block';
+  el.textContent = typeof r === 'string' ? r : JSON.stringify(r, null, 2);
+}
+
+function applySettingsToUi(s) {
+  state.settings = s || {};
+  document.getElementById('setAutoRefill').checked = Boolean(s.auto_refill);
+  document.getElementById('setPreferHard').checked = Boolean(s.prefer_hard);
+  document.getElementById('setRateGuard').checked = s.rate_guard !== false;
+}
+function saveSettingsNow() {
+  state.settings.auto_refill = document.getElementById('setAutoRefill').checked;
+  state.settings.prefer_hard = document.getElementById('setPreferHard').checked;
+  state.settings.rate_guard = document.getElementById('setRateGuard').checked;
+  submitAction('save_settings', { settings: state.settings }, true);
+}
+
+/* ---------------- Activity Logs ---------------- */
+function appendLog(level, msg) {
+  const box = document.getElementById('logBox');
+  const line = document.createElement('div');
+  if (level === 'ok' || level === 'success') line.className = 'log-ok';
+  else if (level === 'warn' || level === 'warning') line.className = 'log-warn';
+  else if (level === 'err' || level === 'error') line.className = 'log-err';
+  const now = new Date();
+  const ts = now.toTimeString().slice(0, 8);
+  line.textContent = '[' + ts + '] ' + String(msg || '');
+  box.appendChild(line);
+  while (box.children.length > 200) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function clearLogs() {
+  document.getElementById('logBox').innerHTML = '';
+}
+
+/* ---------------- Discord Update Check ---------------- */
+async function checkMobileUpdate(manual = false) {
+  try {
+    const info = await api('/api/client/version?platform=' + encodeURIComponent(PLATFORM), { timeoutMs: 8000 });
+    const latest = String(info.version || '').trim();
+    if (latest && latest !== APP_VERSION) {
+      const inv = String(info.discord_invite || 'https://discord.gg/xKhD4GsCGt').trim();
+      openSheet(`
+        <div style="font-size:19px;font-weight:900;margin-bottom:6px;">Update Available (v${esc(latest)})</div>
+        <div class="sub" style="margin-bottom:16px;">You are on v${APP_VERSION}. Download the latest ${PLATFORM.toUpperCase()} build from our Discord server!</div>
+        <button class="btn" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(inv)}')">Open Discord Server</button>
+        <button class="btn ghost" onclick="closeSheet()">Later</button>
+      `);
+    } else if (manual) {
+      toast('You are on the latest version (v' + APP_VERSION + ')');
+    }
+  } catch (e) {
+    if (manual) toast('Update check failed: ' + e.message);
+  }
+}
+
+/* ---------------- Startup Boot ---------------- */
+(async function boot() {
+  document.getElementById('lblHwidBadge').textContent = HWID;
+  document.getElementById('lblAppVer').textContent = 'LegendX v' + APP_VERSION;
+
+  setTimeout(() => document.getElementById('splash').classList.add('hide'), 1100);
+
+  if (state.token) {
+    try {
+      const res = await api('/api/validate', { method: 'POST', body: JSON.stringify({ token: state.token, hwid: HWID }), timeoutMs: 12000 });
+      state.license = res.license || {};
+      startNativeRelay(state.token);
+      enterHub();
+      checkMobileUpdate(false);
+      return;
+    } catch {
+      localStorage.removeItem('lx_token');
+      state.token = '';
+    }
+  }
+  showScreen('scrAuth');
+})();
 </script>
 </body>
 </html>

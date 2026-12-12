@@ -558,8 +558,34 @@ class MainWindow(QMainWindow):
         layout.addWidget(btn_close, 0, Qt.AlignmentFlag.AlignVCenter)
         return bar
 
+    def _reset_account_ui(self):
+        """Clear loaded-account, busy, and roster/catalog UI state."""
+        self._account_hydrated_during_load = False
+        self._summary_pending = False
+        self._summary_refresh_requested = False
+        self._roster_request_pending = False
+        self._roster_request_attempted = False
+        self._on_busy(False)
+        self._set_connected(False)
+        self._apply_account_summary({'loaded': False})
+        if hasattr(self.pages.get('accounts'), 'bandai_status'):
+            self.pages['accounts'].bandai_status.clear()
+        visual = self._teams_visual()
+        if visual is not None:
+            visual.training_status.clear()
+            visual._roster_loaded = False
+            visual._roster_rows = []
+            visual._selected_ids = []
+            visual._render_roster()
+            visual._render_selected()
+
     def show_game_hub(self):
         """Show the ultra-minimal embedded Game Hub inside this single window."""
+        if hasattr(self.controller, 'set_polling_paused'):
+            self.controller.set_polling_paused(True)
+        if hasattr(self.controller, 'unload_account'):
+            self.controller.unload_account(game='all', blocking=False)
+        self._reset_account_ui()
         self.game_badge.hide()
         self.switch_game_button.hide()
         self.logout_button.show()
@@ -567,8 +593,11 @@ class MainWindow(QMainWindow):
         self.mode_stack.setCurrentIndex(0)
 
     def _on_hub_game_selected(self, game: str):
-        if hasattr(self.controller, 'set_game') and getattr(self.controller, 'game', None) != game:
+        self._reset_account_ui()
+        if hasattr(self.controller, 'set_game'):
             self.controller.set_game(game)
+        if hasattr(self.controller, 'set_polling_paused'):
+            self.controller.set_polling_paused(False)
         self.apply_game_mode(game)
         self.game_badge.show()
         self.switch_game_button.show()
@@ -610,14 +639,7 @@ class MainWindow(QMainWindow):
             self.pages['settings'].set_settings(cfg)
         except Exception:
             pass
-        if hasattr(self, '_on_busy_changed'):
-            self._on_busy_changed(False)
-        # Reset displayed telemetry until account is loaded in this game
-        self.tele_player.setText('No account')
-        self.tele_meta.setText('Select a save to connect')
-        self.tele_cc.setText('0')
-        self.tele_stamina_text.setText('— / —')
-        self.tele_zeni.setText('Zeni: —')
+        self._reset_account_ui()
 
     def _restore_layout(self):
         try:
@@ -784,8 +806,6 @@ class MainWindow(QMainWindow):
         self._refresh_status_text()
         self.controller.submit('list_accounts')
         self.controller.submit('get_settings')
-        self.controller.submit('list_event_catalog')
-        self.controller.submit('list_summon_portals')
 
     def _on_busy(self, busy):
         self._busy = bool(busy)

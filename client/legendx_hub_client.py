@@ -65,6 +65,25 @@ def main():
     app.setQuitOnLastWindowClosed(False)
 
     try:
+        # Start license validation in background while splash intro plays (~1.5s saved on startup!)
+        import threading
+        _pre_lic = {}
+        _pre_lic_done = threading.Event()
+
+        def _bg_validate():
+            try:
+                cfg = license_client.load_license_config()
+                if not cfg.get('enabled', True):
+                    _pre_lic['res'] = {'ok': True, 'license': {'status': 'bypassed', 'remaining_text': 'Unlimited'}}
+                elif license_client.load_saved_session().get('token'):
+                    _pre_lic['res'] = license_client.validate_saved_session()
+            except Exception:
+                pass
+            finally:
+                _pre_lic_done.set()
+
+        threading.Thread(target=_bg_validate, name='LegendXPreAuth', daemon=True).start()
+
         # 1. Pure-White Minimal LegendX Splash synced to intro.mp3 exact duration
         splash = LegendXSplashIntro(play_audio=True)
         loop = QEventLoop()
@@ -90,8 +109,10 @@ def main():
         updater.update_available.connect(_on_update_ready)
         updater.start_polling()
 
-        # 3. TLS-Pinned License Login Gate
-        license_info = ensure_licensed(app)
+        # 3. TLS-Pinned License Login Gate (reuse parallel pre-validation if ready & valid)
+        _pre_lic_done.wait(timeout=4.0)
+        pre = _pre_lic.get('res') or {}
+        license_info = (pre.get('license') or {}) if pre.get('ok') else ensure_licensed(app)
         if not license_info:
             updater.stop_polling()
             return 0
@@ -105,6 +126,7 @@ def main():
             window.version_label.setText(f'LegendX v{CLIENT_VERSION}\nTLS Encrypted Cloud')
 
         def _on_logout():
+            controller.unload_account(game='all', blocking=True)
             license_client.clear_saved_session()
             window.hide()
             new_lic = ensure_licensed(app, force_prompt=True)

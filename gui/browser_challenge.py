@@ -363,6 +363,27 @@ def _free_local_port() -> int:
         return int(s.getsockname()[1])
 
 
+def _close_cdp_browser(debugger_addr: str):
+    """Ask the Chromium browser instance to close cleanly via DevTools."""
+    try:
+        with urlopen(f'http://{debugger_addr}/json/version', timeout=1.5) as resp:
+            info = json.loads(resp.read().decode('utf-8', errors='replace'))
+        ws_url = str((info or {}).get('webSocketDebuggerUrl') or '').strip()
+        if not ws_url:
+            return
+        ws = _RawWebSocket(ws_url, timeout=2.0)
+        try:
+            ws.send_json({'id': 1, 'method': 'Browser.close', 'params': {}})
+            try:
+                ws.receive_json(poll_timeout=0.5)
+            except Exception:
+                pass
+        finally:
+            ws.close()
+    except Exception:
+        pass
+
+
 def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None:
     """Open Dokkan CAPTCHA in a dedicated Chrome/Edge app window, auto-detect
     'Verification completed.', replace the page with LegendX's Verification Complete
@@ -373,45 +394,66 @@ def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None
         return None
 
     port = _free_local_port()
+    debugger_addr = f'127.0.0.1:{port}'
     profile_dir = tempfile.mkdtemp(prefix='legendx_dokkan_cap_')
     proc = None
+    solved = False
     try:
         cmd = [
             browser_exe,
             f'--remote-debugging-port={port}',
+            '--remote-allow-origins=*',
             f'--user-data-dir={profile_dir}',
             '--no-first-run',
             '--no-default-browser-check',
+            '--disable-extensions',
+            '--disable-sync',
+            '--disable-background-networking',
+            '--disable-background-mode',
+            '--disable-features=msEdgeSidebarV2,EdgePreloadNewTabPage',
             '--window-size=520,700',
             f'--app={url}',
         ]
-        creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creationflags)
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         deadline = time.monotonic() + max(30.0, float(timeout))
+        startup_deadline = time.monotonic() + 15.0
+        devtools_connected = False
+        saw_page = False
+        miss_count = 0
         done_html_js = json.dumps(DONE_PAGE.decode('utf-8'))
 
         while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                return ''
             try:
-                with urlopen(f'http://127.0.0.1:{port}/json/list', timeout=1.5) as resp:
+                with urlopen(f'http://{debugger_addr}/json/list', timeout=1.5) as resp:
                     targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+                devtools_connected = True
+                miss_count = 0
             except Exception:
+                if devtools_connected:
+                    miss_count += 1
+                    if miss_count >= 3 or (proc.poll() is not None and not _devtools_alive(debugger_addr)):
+                        return ''
+                elif time.monotonic() >= startup_deadline:
+                    return None
                 time.sleep(0.35)
                 continue
 
             page_targets = [
                 t for t in (targets or [])
-                if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')
+                if _is_usable_login_target(t)
             ]
+            if page_targets:
+                saw_page = True
+            elif saw_page and not _devtools_alive(debugger_addr):
+                return ''
             if not page_targets:
                 time.sleep(0.35)
                 continue
 
             for t in page_targets:
                 t_url = str(t.get('url') or '').lower()
-                if 'captcha/authorize' in t_url or 'aktsk.com/captcha' in t_url:
+                if ('aktsk.com' in t_url) or ('captcha' in t_url):
                     ws = None
                     try:
                         ws = _RawWebSocket(t['webSocketDebuggerUrl'])
@@ -422,12 +464,18 @@ def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None
                         })
                         txt = ''
                         for _ in range(8):
-                            msg = ws.recv_json(timeout=1.5)
+                            try:
+                                msg = ws.receive_json(poll_timeout=1.5)
+                            except socket.timeout:
+                                break
                             if msg.get('id') == 1:
                                 txt = str(((msg.get('result') or {}).get('result') or {}).get('value') or '')
                                 break
                         low_txt = txt.lower()
-                        if ('"success"' in low_txt) or ('verification completed' in low_txt):
+                        if (
+                            ('"captcha_result"' in low_txt and '"success"' in low_txt)
+                            or ('verification completed' in low_txt)
+                        ):
                             # Replace raw JSON with our clean Ceramic White "Verification Complete" card!
                             ws.send_json({
                                 'id': 2,
@@ -437,9 +485,10 @@ def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None
                                 },
                             })
                             try:
-                                ws.recv_json(timeout=1.0)
+                                ws.receive_json(poll_timeout=1.0)
                             except Exception:
                                 pass
+                            solved = True
                             return 'solved'
                     except Exception:
                         pass
@@ -449,19 +498,39 @@ def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None
             time.sleep(0.4)
         return ''
     finally:
-        if proc is not None and proc.poll() is None:
+        if solved:
             # Leave the Verification Complete card visible for 1.8s, then close cleanly in background
-            def _delayed_cleanup(p, d):
+            def _delayed_cleanup(p, d, addr):
                 time.sleep(1.8)
-                try:
-                    p.terminate()
-                except Exception:
-                    pass
+                _close_cdp_browser(addr)
+                if p is not None and p.poll() is None:
+                    try:
+                        p.terminate()
+                        p.wait(timeout=2.0)
+                    except Exception:
+                        try:
+                            p.kill()
+                        except Exception:
+                            pass
                 time.sleep(0.5)
                 shutil.rmtree(d, ignore_errors=True)
 
-            threading.Thread(target=_delayed_cleanup, args=(proc, profile_dir), daemon=True).start()
+            threading.Thread(
+                target=_delayed_cleanup,
+                args=(proc, profile_dir, debugger_addr),
+                daemon=True,
+            ).start()
         else:
+            _close_cdp_browser(debugger_addr)
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
             shutil.rmtree(profile_dir, ignore_errors=True)
 
 

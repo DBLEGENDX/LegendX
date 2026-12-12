@@ -1,81 +1,113 @@
 name: Build LegendX Mobile (APK & IPA) and macOS App
 
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile_app/**'
+      - 'build_mac_ios.py'
+      - 'build_android.py'
+      - '.github/workflows/build-mobile-mac.yml'
   workflow_dispatch:
 
 jobs:
   android-apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - name: Build LegendX.apk
-        working-directory: mobile_app
-        run: |
-          npm install
-          npx cap add android
-          npx cap sync android
-          cd android && ./gradlew assembleRelease
-      - uses: actions/upload-artifact@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Python build dependencies
+        run: python -m pip install --upgrade pip requests pillow
+
+      - name: Build Android APK
+        run: python build_android.py --keep-temp
+
+      - name: Upload LegendX.apk
+        uses: actions/upload-artifact@v4
         with:
           name: LegendX-Android-APK
-          path: mobile_app/android/app/build/outputs/apk/release/*.apk
+          path: |
+            releases/android/LegendX.apk
+            releases/android/android-latest.json
 
   ios-ipa:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - name: Build unsigned LegendX.ipa (for AltStore / SideStore / Sideloadly)
-        working-directory: mobile_app
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build dependencies & CocoaPods
         run: |
-          npm install
-          npx cap add ios
-          npx cap sync ios
-          cd ios/App
-          if [ -f Podfile ] && [ ! -d App.xcworkspace ]; then pod install; fi
-          if [ -d App.xcworkspace ]; then
-            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
-              -derivedDataPath build_out \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          else
-            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
-              -derivedDataPath build_out \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          python3 -m pip install --upgrade pip requests pillow pycdlib
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
           fi
-          APP_PATH="$(find build_out -name '*.app' -type d | head -n 1)"
-          echo "Built app at: $APP_PATH"
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/LegendX.app
-          zip -r LegendX.ipa Payload
-      - uses: actions/upload-artifact@v4
+
+      - name: Build Unsigned LegendX.ipa (iOS 15+ Universal Native Bridge)
+        run: python3 build_mac_ios.py --ios
+
+      - name: Verify IPA bundle structure
+        run: |
+          unzip -l releases/ios/LegendX.ipa
+          python3 -c "import zipfile, plistlib; z=zipfile.ZipFile('releases/ios/LegendX.ipa'); p=plistlib.loads(z.read('Payload/LegendX.app/Info.plist')); assert p['MinimumOSVersion']=='15.0'; print('Verified MinOS:', p['MinimumOSVersion'], 'Ver:', p['CFBundleShortVersionString'])"
+
+      - name: Upload LegendX.ipa
+        uses: actions/upload-artifact@v4
         with:
           name: LegendX-iOS-IPA
-          path: mobile_app/ios/App/LegendX.ipa
+          path: |
+            releases/ios/LegendX.ipa
+            releases/ios/ios-latest.json
 
   macos-app:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - name: Build single-file LegendX-macOS.dmg
-        run: |
-          pip install PyQt6 requests cryptography pyinstaller
-          pyinstaller --noconfirm --windowed --name LegendX \
-            --paths client --paths . \
-            --add-data "assets/resources:assets/resources" \
-            --exclude-module engine_dbl --exclude-module engine_dokkan \
-            client/legendx_hub_client.py
-          mkdir -p dmg_stage
-          cp -R dist/LegendX.app dmg_stage/LegendX.app
-          ln -s /Applications dmg_stage/Applications
-          hdiutil create -volname "LegendX" -srcfolder dmg_stage -ov -format UDZO LegendX-macOS.dmg
-      - uses: actions/upload-artifact@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies for macOS app
+        run: python3 -m pip install --upgrade pip PyQt6 requests cryptography pillow pyinstaller pycdlib
+
+      - name: Build LegendX-macOS.dmg
+        run: python3 build_mac_ios.py --mac
+
+      - name: Upload LegendX-macOS.dmg
+        uses: actions/upload-artifact@v4
         with:
           name: LegendX-macOS-DMG
-          path: LegendX-macOS.dmg
+          path: releases/macos/LegendX-macOS.dmg

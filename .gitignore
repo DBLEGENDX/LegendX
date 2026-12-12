@@ -1,4 +1,5 @@
 # Keep all private engines, keys, databases, and build artifacts 100% LOCAL (never pushed to GitHub)
+.DS_Store
 engine_dbl/
 engine_dokkan/
 server/

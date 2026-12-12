@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.8'
+CLIENT_VERSION = '2.0.3'
 
 
 def _parse_ver(v: str) -> tuple:
@@ -29,11 +29,28 @@ def _parse_ver(v: str) -> tuple:
     return tuple(parts[:3])
 
 
-def _current_exe_sha256() -> str:
+def _current_exe_path() -> Path | None:
+    """Return the path of the running frozen executable (resolving Nuitka onefile binary)."""
     if not getattr(sys, 'frozen', False):
+        return None
+    if sys.platform == 'win32':
+        onefile_bin = str(os.environ.get('NUITKA_ONEFILE_BINARY') or '').strip()
+        if onefile_bin:
+            cand = Path(onefile_bin)
+            if cand.is_file():
+                return cand.resolve()
+        if sys.argv and sys.argv[0]:
+            cand = Path(sys.argv[0]).resolve()
+            if cand.is_file() and cand.suffix.lower() == '.exe':
+                return cand
+    return Path(sys.executable).resolve()
+
+
+def _current_exe_sha256() -> str:
+    exe = _current_exe_path()
+    if exe is None:
         return ''
     try:
-        exe = Path(sys.executable).resolve()
         h = hashlib.sha256()
         with exe.open('rb') as fh:
             while True:
@@ -78,12 +95,20 @@ class ClientAutoUpdater(QObject):
 
     def _check_worker(self):
         try:
+            if sys.platform == 'win32':
+                plat = 'windows'
+                ext = '.exe'
+            elif sys.platform == 'darwin':
+                plat = 'macos'
+                ext = '.dmg'
+            else:
+                return
             cfg = self._lc.load_license_config()
             url = str(cfg.get('server_url') or self._lc._default_server_url()).rstrip('/')
             if not url:
                 return
             sess = self._lc.create_pinned_session()
-            resp = sess.get(f'{url}/api/client/version', timeout=12)
+            resp = sess.get(f'{url}/api/client/version?platform={plat}', timeout=12)
             if resp.status_code != 200:
                 return
             info = resp.json()
@@ -102,20 +127,26 @@ class ClientAutoUpdater(QObject):
             if r_ver < l_ver:
                 return
             ver_newer = r_ver > l_ver
-            hash_differs = (r_ver == l_ver) and bool(self._local_sha) and (remote_sha != self._local_sha.lower())
+            # Only compare binary SHA-256 on Windows (on macOS remote_sha is the .dmg archive hash)
+            hash_differs = (
+                plat == 'windows'
+                and (r_ver == l_ver)
+                and bool(self._local_sha)
+                and (remote_sha != self._local_sha.lower())
+            )
             if not (ver_newer or hash_differs):
                 return
 
             self.status_message.emit(f'Downloading LegendX v{remote_ver} update in background…')
-            dl = sess.get(f'{url}/api/client/download', stream=True, timeout=120)
+            dl = sess.get(f'{url}/api/client/download?platform={plat}', stream=True, timeout=180)
             if dl.status_code != 200:
                 return
 
             stage_dir = Path(tempfile.gettempdir()) / 'LegendXHubUpdate'
             stage_dir.mkdir(parents=True, exist_ok=True)
-            staged_exe = stage_dir / f'LegendX_{remote_ver}_{remote_sha[:8]}.exe'
+            staged_file = stage_dir / f'LegendX_{remote_ver}_{remote_sha[:8]}{ext}'
             h = hashlib.sha256()
-            with staged_exe.open('wb') as out:
+            with staged_file.open('wb') as out:
                 for chunk in dl.iter_content(chunk_size=256 * 1024):
                     if chunk:
                         out.write(chunk)
@@ -123,14 +154,14 @@ class ClientAutoUpdater(QObject):
 
             if h.hexdigest().lower() != remote_sha:
                 try:
-                    staged_exe.unlink(missing_ok=True)
+                    staged_file.unlink(missing_ok=True)
                 except OSError:
                     pass
                 self.status_message.emit('Update download checksum mismatch; will retry later.')
                 return
 
             self._applied_sha = remote_sha
-            self.update_available.emit(remote_ver, notes, str(staged_exe))
+            self.update_available.emit(remote_ver, notes, str(staged_file))
         except Exception:
             pass
         finally:
@@ -138,16 +169,72 @@ class ClientAutoUpdater(QObject):
 
     @staticmethod
     def apply_staged_update_and_restart(staged_exe_path: str) -> bool:
-        """Swap current LegendX.exe with staged_exe_path via a self-deleting .bat and relaunch."""
+        """Swap current client with staged update (.exe on Windows, .dmg -> .app on macOS) and relaunch."""
         staged = Path(staged_exe_path)
         if not staged.is_file():
             return False
         if not getattr(sys, 'frozen', False):
-            # Running from source Python during dev — don't overwrite python.exe!
+            # Running from source Python during dev — don't overwrite python!
             return False
 
-        target = Path(sys.executable).resolve()
+        target = _current_exe_path()
+        if target is None:
+            return False
         pid = os.getpid()
+
+        if sys.platform == 'darwin':
+            app_bundle = next((p for p in target.parents if p.suffix == '.app'), None)
+            if not app_bundle or not app_bundle.is_dir():
+                return False
+            sh_path = Path(tempfile.gettempdir()) / f'legendx_swap_{pid}.sh'
+            sh_script = f"""#!/bin/sh
+PID={pid}
+DMG="{staged}"
+APP="{app_bundle}"
+i=0
+while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 60 ]; do
+  sleep 0.5
+  i=$((i + 1))
+done
+sleep 0.5
+MNT="$(mktemp -d /tmp/legendx_upd_XXXXXX)"
+if hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT" >/dev/null 2>&1; then
+  SRC_APP="$(find "$MNT" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+  if [ -n "$SRC_APP" ] && [ -d "$SRC_APP" ]; then
+    rm -rf "$APP"
+    ditto "$SRC_APP" "$APP"
+    xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+  fi
+  hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
+fi
+rmdir "$MNT" 2>/dev/null || true
+rm -f "$DMG"
+open -n "$APP"
+rm -f "$0"
+"""
+            sh_path.write_text(sh_script, encoding='utf-8', newline='\n')
+            os.chmod(sh_path, 0o755)
+            subprocess.Popen(
+                ['/bin/sh', str(sh_path)],
+                start_new_session=True,
+                close_fds=True,
+            )
+            return True
+
+        if sys.platform != 'win32':
+            return False
+
+        parent_pid = str(os.environ.get('NUITKA_ONEFILE_PARENT') or '').strip()
+        wait_parent_block = ''
+        if parent_pid.isdigit() and int(parent_pid) != pid:
+            wait_parent_block = f""":waitparent
+tasklist /FI "PID eq {parent_pid}" 2>NUL | find /I "{parent_pid}" >NUL
+if "%ERRORLEVEL%"=="0" (
+    timeout /t 1 /nobreak >NUL
+    goto waitparent
+)
+"""
+
         bat_path = Path(tempfile.gettempdir()) / f'legendx_swap_{pid}.bat'
         bat_script = f"""@echo off
 setlocal
@@ -157,11 +244,20 @@ if "%ERRORLEVEL%"=="0" (
     timeout /t 1 /nobreak >NUL
     goto waitloop
 )
-timeout /t 1 /nobreak >NUL
+{wait_parent_block}timeout /t 1 /nobreak >NUL
+set /a tries=0
+:copyloop
 copy /Y "{staged}" "{target}" >NUL
 if "%ERRORLEVEL%"=="0" (
     del /F /Q "{staged}" >NUL 2>&1
+    goto launch
 )
+set /a tries+=1
+if %tries% LSS 10 (
+    timeout /t 1 /nobreak >NUL
+    goto copyloop
+)
+:launch
 start "" "{target}"
 del /F /Q "%~f0" >NUL 2>&1
 """

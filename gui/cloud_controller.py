@@ -104,7 +104,11 @@ class CloudController(QObject):
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
         self._seq = 0
+        self._game_gen = 0
+        self._polling_paused = False
+        self._shutdown_done = False
         self._ready_emitted = False
+        self._last_busy = None
         self._seen_challenges = set()
         self._allow_interactive_challenge = False
         self._hwid = license_client.get_hwid()
@@ -117,13 +121,49 @@ class CloudController(QObject):
         self._poll_thread.start()
         self._ip_relay = ip_relay.BuyerIPRelay(self._endpoint_and_headers)
 
+    def set_polling_paused(self, paused: bool):
+        """Pause or resume event polling (e.g., while sitting on the Game Hub)."""
+        with self._lock:
+            self._polling_paused = bool(paused)
+            if self._polling_paused:
+                self._last_busy = None
+
+    def unload_account(self, game: str = '', blocking: bool = False):
+        """Unload any loaded account on the cloud server for ``game`` (or 'all')."""
+        target_game = str(game or self.game or 'all').strip().lower()
+
+        def _send():
+            base, token, headers = self._endpoint_and_headers()
+            if not token:
+                return
+            try:
+                self._session.post(
+                    f'{base}/api/engine/unload',
+                    json={'game': target_game},
+                    headers=headers,
+                    timeout=2.5,
+                )
+            except Exception:
+                pass
+
+        if blocking:
+            _send()
+        else:
+            threading.Thread(target=_send, name='LegendXUnload', daemon=True).start()
+
     def set_game(self, game: str):
         """Switch active game ('dbl' or 'dokkan') and reset event cursor."""
-        self.game = local_saves.set_active_game(game)
+        prev_game = self.game
+        new_game = local_saves.set_active_game(game)
+        self.game = new_game
         with self._lock:
+            self._game_gen += 1
             self._seq = 0
             self._ready_emitted = False
+            self._last_busy = None
             self._allow_interactive_challenge = False
+        if prev_game and prev_game != new_game:
+            self.unload_account(game=prev_game, blocking=False)
 
     def fetch_shared_quota(self) -> dict:
         """Fetch live shared concurrency usage across DBL + Dokkan from VPS."""
@@ -154,8 +194,10 @@ class CloudController(QObject):
     def reset_session(self):
         """Reset stream cursor after Log Out / Sign In with another account."""
         with self._lock:
+            self._game_gen += 1
             self._seq = 0
             self._ready_emitted = False
+            self._last_busy = None
             self._allow_interactive_challenge = False
         if self._ip_relay is not None:
             self._ip_relay.reconnect()
@@ -163,16 +205,23 @@ class CloudController(QObject):
     def _poll_loop(self):
         backoff = 0.4
         while not self._stop_event.is_set():
+            with self._lock:
+                paused = self._polling_paused
+                since = self._seq
+                poll_gen = self._game_gen
+                poll_game = self.game
+            if paused:
+                time.sleep(0.2)
+                continue
             base, token, headers = self._endpoint_and_headers()
             if not token:
                 time.sleep(0.5)
                 continue
-            with self._lock:
-                since = self._seq
+            headers['X-Game'] = poll_game
             try:
                 resp = self._session.get(
                     f'{base}/api/engine/events',
-                    params={'since': since, 'wait': 1.5, 'game': self.game},
+                    params={'since': since, 'wait': 1.5, 'game': poll_game},
                     headers=headers,
                     timeout=12,
                 )
@@ -188,19 +237,34 @@ class CloudController(QObject):
                 events = data.get('events') or []
                 next_seq = int(data.get('next_seq') or since)
                 was_initial = (since == 0)
+                srv_busy = bool(data.get('busy'))
+                sync_busy = None
                 with self._lock:
+                    if self._game_gen != poll_gen or self._polling_paused:
+                        continue
                     if next_seq > self._seq:
                         self._seq = next_seq
                     emit_ready = bool(data.get('ready')) and not self._ready_emitted
                     if emit_ready:
                         self._ready_emitted = True
+                    if was_initial:
+                        self._last_busy = srv_busy
+                        sync_busy = srv_busy
+                    elif not events and not srv_busy and self._last_busy is not False:
+                        self._last_busy = False
+                        sync_busy = False
                 if emit_ready:
                     self.ready.emit()
+                if sync_busy is not None:
+                    self.busy_changed.emit(sync_busy)
                 now_ts = time.time()
                 for ev in events:
                     if isinstance(ev, dict):
                         etype = ev.get('type')
-                        if was_initial and etype in ('action_failed', 'action_finished', 'action_started'):
+                        if was_initial and etype in (
+                            'action_failed', 'action_finished', 'action_started',
+                            'backend_event', 'log', 'busy',
+                        ):
                             continue
                         if etype in ('browser_challenge', 'save_sync'):
                             if not self._allow_interactive_challenge:
@@ -229,7 +293,10 @@ class CloudController(QObject):
                 self._ready_emitted = True
             self.ready.emit()
         elif etype == 'busy':
-            self.busy_changed.emit(bool(ev.get('busy')))
+            val = bool(ev.get('busy'))
+            with self._lock:
+                self._last_busy = val
+            self.busy_changed.emit(val)
         elif etype == 'action_started':
             self.action_started.emit(str(ev.get('action') or ''))
         elif etype == 'action_finished':
@@ -448,7 +515,39 @@ class CloudController(QObject):
         )
 
     def stop_farm(self):
-        self._post_async('/api/engine/stop', {})
+        def _worker():
+            base, token, headers = self._endpoint_and_headers()
+            if not token:
+                with self._lock:
+                    self._last_busy = False
+                self.busy_changed.emit(False)
+                return
+            try:
+                resp = self._session.post(
+                    f'{base}/api/engine/stop',
+                    json={'game': self.game},
+                    headers=headers,
+                    timeout=10,
+                )
+                if resp.status_code == 200:
+                    try:
+                        data = resp.json()
+                    except ValueError:
+                        data = {}
+                    if data.get('busy') is False:
+                        with self._lock:
+                            self._last_busy = False
+                        self.busy_changed.emit(False)
+                else:
+                    try:
+                        err = resp.json().get('error') or f'HTTP {resp.status_code}'
+                    except ValueError:
+                        err = f'HTTP {resp.status_code}'
+                    self.log_message.emit('error', f'Cloud request failed: {err}')
+            except requests.RequestException:
+                self.log_message.emit('error', 'Impossible to connect to the server.')
+
+        threading.Thread(target=_worker, name='LegendXStop', daemon=True).start()
 
     def start_multifarm(self, saves: list, mode: str, concurrency: int = 3, claim_after: bool = False):
         bundles = {}
@@ -476,7 +575,12 @@ class CloudController(QObject):
         self._post_async('/api/engine/multifarm/stop', {'save': str(save_name or '')})
 
     def shutdown(self, wait_ms: int = 3000):
+        with self._lock:
+            if self._shutdown_done:
+                return
+            self._shutdown_done = True
         self._stop_event.set()
+        self.unload_account(game='all', blocking=True)
         if self._ip_relay is not None:
             self._ip_relay.stop()
         try:
