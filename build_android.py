@@ -80,6 +80,7 @@ def _find_android_sdk() -> Path:
         candidates.append(Path.home() / 'Library' / 'Android' / 'sdk')
     else:
         candidates.append(Path.home() / 'Android' / 'Sdk')
+        candidates.append(Path('/usr/local/lib/android/sdk'))
     for cand in candidates:
         if cand.is_dir():
             return cand
