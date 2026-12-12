@@ -904,58 +904,88 @@ function saveKey() { return state.game === 'dokkan' ? 'lx_saves_dbd' : 'lx_saves
 function getSaves() { try { return JSON.parse(localStorage.getItem(saveKey()) || '{}'); } catch { return {}; } }
 function setSaves(obj) { localStorage.setItem(saveKey(), JSON.stringify(obj)); }
 
+function _extractMetaFromFiles(files) {
+  let region = '';
+  let platform = '';
+  try {
+    if (files && files['data.json']) {
+      const dj = JSON.parse(atob(files['data.json']));
+      region = String(dj.region || '').toLowerCase();
+      platform = String(dj.platform || '').toLowerCase();
+    }
+  } catch {}
+  try {
+    if ((!region || !platform) && files && files['info.txt']) {
+      const parts = atob(files['info.txt']).trim().split(/\s+/);
+      if (!region && parts[0]) region = parts[0].toLowerCase();
+      if (!platform && parts[1]) platform = parts[1].toLowerCase();
+    }
+  } catch {}
+  return { region, platform };
+}
+
 function putSaveFromBundle(bundle) {
-  if (!bundle || !bundle.save_name || !bundle.files) return;
+  const saveName = String((bundle && (bundle.name || bundle.save_name)) || '').trim();
+  if (!bundle || !saveName || !bundle.files) return;
+  const parsed = _extractMetaFromFiles(bundle.files);
   const all = getSaves();
-  all[bundle.save_name] = {
-    name: bundle.save_name,
+  all[saveName] = {
+    name: saveName,
     game: state.game,
-    region: bundle.region || 'gb',
-    platform: bundle.platform || PLATFORM,
+    region: bundle.region || parsed.region || 'gb',
+    platform: bundle.platform || parsed.platform || PLATFORM,
     files: bundle.files,
     updatedAt: new Date().toISOString(),
   };
   setSaves(all);
-  const jsonText = JSON.stringify(all[bundle.save_name], null, 2);
+  if (!state.loadedSave) state.loadedSave = saveName;
+  const jsonText = JSON.stringify(all[saveName], null, 2);
   const ecdB64 = (state.game === 'dbl' && bundle.files['ecd1bb8b626d380e93748523485ef051'])
     ? String(bundle.files['ecd1bb8b626d380e93748523485ef051'])
     : '';
   if (HAS_IOS_NATIVE) {
-    callIosNative('syncDocSave', { game: state.game, name: bundle.save_name, content: jsonText, ecdB64 });
+    callIosNative('syncDocSave', { game: state.game, name: saveName, content: jsonText, ecdB64 });
   } else if (HAS_ANDROID_NATIVE && window.AndroidBridge.syncDocSave) {
-    try { window.AndroidBridge.syncDocSave(state.game, bundle.save_name, jsonText, ecdB64); } catch {}
+    try { window.AndroidBridge.syncDocSave(state.game, saveName, jsonText, ecdB64); } catch {}
   }
   renderSaves();
   renderMfToggles();
 }
 
-async function syncSavesFromPhoneFolder() {
+async function syncSavesFromPhoneFolder(targetGame = state.game) {
   let rawItems = [];
+  const key = targetGame === 'dokkan' ? 'lx_saves_dbd' : 'lx_saves_dbl';
   try {
     if (HAS_IOS_NATIVE) {
-      const res = await callIosNative('listDocSaves', { game: state.game }, true);
+      const res = await callIosNative('listDocSaves', { game: targetGame }, true);
       if (res && Array.isArray(res.items)) rawItems = res.items;
     } else if (HAS_ANDROID_NATIVE && window.AndroidBridge.listDocSaves) {
-      rawItems = JSON.parse(window.AndroidBridge.listDocSaves(state.game) || '[]');
+      rawItems = JSON.parse(window.AndroidBridge.listDocSaves(targetGame) || '[]');
     }
   } catch {}
   if (!rawItems.length) return;
-  const all = getSaves();
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(key) || '{}'); } catch { all = {}; }
   let changed = false;
   rawItems.forEach(txt => {
     try {
       const obj = JSON.parse(txt);
-      if (obj && obj.name && obj.files && !all[obj.name]) {
-        all[obj.name] = obj;
-        changed = true;
+      if (obj && obj.name && obj.files) {
+        const cur = all[obj.name];
+        if (!cur || (obj.updatedAt && (!cur.updatedAt || obj.updatedAt > cur.updatedAt))) {
+          all[obj.name] = obj;
+          changed = true;
+        }
       }
     } catch {}
   });
   if (changed) {
-    setSaves(all);
-    state.mfSelected = Object.keys(all);
-    renderSaves();
-    renderMfToggles();
+    localStorage.setItem(key, JSON.stringify(all));
+    if (targetGame === state.game) {
+      state.mfSelected = Object.keys(all);
+      renderSaves();
+      renderMfToggles();
+    }
   }
 }
 
@@ -1090,6 +1120,8 @@ function enterHub() {
   const tier = (state.license && state.license.max_concurrent) || 10;
   document.getElementById('hubTier').textContent = tier + ' Slots';
   stopEventsPolling();
+  syncSavesFromPhoneFolder('dbl');
+  syncSavesFromPhoneFolder('dokkan');
   showScreen('scrHub');
 }
 
@@ -1456,8 +1488,11 @@ function switchAddTab(tab) {
 }
 
 function submitCreateAccount() {
-  const save_name = document.getElementById('naName').value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
-  if (!save_name) return toast('Enter a save name first');
+  const raw = document.getElementById('naName').value.trim();
+  const save_name = state.game === 'dbl'
+    ? raw.replace(/[^A-Za-z0-9]/g, '')
+    : raw.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
   const region = state.game === 'dokkan' ? 'gb' : document.getElementById('naRegion').value;
   const platform = document.getElementById('naPlat').value;
   state.loadedSave = save_name;

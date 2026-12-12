@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 
 from PyQt6.QtCore import QSettings
 
@@ -38,16 +40,15 @@ def default_saves_dir(game: str = None) -> Path:
     if not docs.is_dir():
         docs = Path.home()
     root = docs / 'LegendX'
-    dbl_dir = root / 'DBL'
-    dbd_dir = root / 'DBD'
-    for d in (dbl_dir, dbd_dir):
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-    if g == 'dokkan':
-        return dbd_dir
-    return dbl_dir
+    sub = 'DBD' if g == 'dokkan' else 'DBL'
+    try:
+        (root / 'DBL').mkdir(parents=True, exist_ok=True)
+        (root / 'DBD').mkdir(parents=True, exist_ok=True)
+        return root / sub
+    except OSError:
+        fallback = Path.home() / 'LegendX_Saves' / sub
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def get_saves_dir(game: str = None) -> Path:
@@ -55,6 +56,10 @@ def get_saves_dir(game: str = None) -> Path:
     settings = QSettings('LegendX', 'LegendX')
     key = 'saves/folder_dbd' if g == 'dokkan' else 'saves/folder_dbl'
     raw = str(settings.value(key, '') or '').strip()
+    if raw and os.name != 'nt' and (re.match(r'^[A-Za-z]:[\\/]', raw) or not Path(raw).is_absolute()):
+        raw = ''
+        settings.remove(key)
+        settings.sync()
     target = Path(raw) if raw else default_saves_dir(g)
     try:
         target.mkdir(parents=True, exist_ok=True)
@@ -210,6 +215,7 @@ def open_saves_folder():
     folder = get_saves_dir()
     if os.name == 'nt':
         os.startfile(str(folder))
+    elif sys.platform == 'darwin':
+        subprocess.Popen(['open', str(folder)])
     else:
-        import subprocess
         subprocess.Popen(['xdg-open', str(folder)])
