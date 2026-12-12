@@ -1084,14 +1084,25 @@ async function submitForgotReset() {
 }
 
 function signOut() {
+  const tok = state.token;
   closeSheet();
   stopEventsPolling();
   stopNativeRelay();
+  if (tok) {
+    api('/api/engine/unload', { method: 'POST', body: JSON.stringify({ game: 'all' }), timeoutMs: 3000 }).catch(() => {});
+  }
   localStorage.removeItem('lx_token');
   state.token = '';
   state.license = null;
   state.loadedSave = '';
+  state.cursor = 0;
+  state.events = [];
+  const pw = document.getElementById('inPass');
+  if (pw) pw.value = '';
+  const err = document.getElementById('authErr');
+  if (err) err.textContent = '';
   showScreen('scrAuth');
+  toast('Signed out');
 }
 
 function openAccountSheet() {
@@ -1837,19 +1848,56 @@ function clearLogs() {
   document.getElementById('logBox').innerHTML = '';
 }
 
-/* ---------------- Discord Update Check ---------------- */
+/* ---------------- Auto Update Check (Android 1-Tap Installer + iOS AltStore/Direct) ---------------- */
+function _parseVerTuple(v) {
+  const parts = String(v || '0').trim().replace(/^[vV]/, '').split('.').map(x => parseInt(x.replace(/\D/g, ''), 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  return parts.slice(0, 3);
+}
+function _isVerNewer(remote, local) {
+  const a = _parseVerTuple(remote), b = _parseVerTuple(local);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+}
+function triggerAndroidInstall(url, ver) {
+  if (HAS_ANDROID_NATIVE && window.AndroidBridge && window.AndroidBridge.installUpdate) {
+    toast('Downloading LegendX v' + ver + '…');
+    closeSheet();
+    window.AndroidBridge.installUpdate(url, ver);
+  } else {
+    openExternalUrl(url);
+  }
+}
 async function checkMobileUpdate(manual = false) {
   try {
     const info = await api('/api/client/version?platform=' + encodeURIComponent(PLATFORM), { timeoutMs: 8000 });
-    const latest = String(info.version || '').trim();
-    if (latest && latest !== APP_VERSION) {
+    const latest = String(info.version || '').trim().replace(/^[vV]/, '');
+    if (latest && _isVerNewer(latest, APP_VERSION)) {
       const inv = String(info.discord_invite || 'https://discord.gg/xKhD4GsCGt').trim();
-      openSheet(`
-        <div style="font-size:19px;font-weight:900;margin-bottom:6px;">Update Available (v${esc(latest)})</div>
-        <div class="sub" style="margin-bottom:16px;">You are on v${APP_VERSION}. Download the latest ${PLATFORM.toUpperCase()} build from our Discord server!</div>
-        <button class="btn" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(inv)}')">Open Discord Server</button>
-        <button class="btn ghost" onclick="closeSheet()">Later</button>
-      `);
+      const ghFname = PLATFORM === 'ios' ? 'LegendX.ipa' : 'LegendX.apk';
+      const dlUrl = String(info.download_url || ('https://github.com/DBLEGENDX/LegendX/releases/latest/download/' + ghFname)).trim();
+      if (PLATFORM === 'android') {
+        openSheet(`
+          <div style="font-size:19px;font-weight:900;margin-bottom:6px;">Update Ready (v${esc(latest)})</div>
+          <div class="sub" style="margin-bottom:16px;">You are on v${APP_VERSION}. Tap below to download and install the new Android APK automatically!</div>
+          <button class="btn" style="margin-bottom:8px;" onclick="triggerAndroidInstall('${esc(dlUrl)}','${esc(latest)}')">Download &amp; Install v${esc(latest)}</button>
+          <button class="btn ghost" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(inv)}')">Open Discord Server</button>
+          <button class="btn ghost" onclick="closeSheet()">Later</button>
+        `);
+      } else {
+        const altUrl = 'altstore://install?url=' + encodeURIComponent(dlUrl);
+        openSheet(`
+          <div style="font-size:19px;font-weight:900;margin-bottom:6px;">Update Available (v${esc(latest)})</div>
+          <div class="sub" style="margin-bottom:16px;">You are on v${APP_VERSION}. Install the updated iOS IPA directly via AltStore / SideStore or download it below.</div>
+          <button class="btn" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(altUrl)}')">Open in AltStore / SideStore</button>
+          <button class="btn ghost" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(dlUrl)}')">Download LegendX.ipa</button>
+          <button class="btn ghost" style="margin-bottom:8px;" onclick="openExternalUrl('${esc(inv)}')">Open Discord Server</button>
+          <button class="btn ghost" onclick="closeSheet()">Later</button>
+        `);
+      }
     } else if (manual) {
       toast('You are on the latest version (v' + APP_VERSION + ')');
     }
@@ -1857,6 +1905,7 @@ async function checkMobileUpdate(manual = false) {
     if (manual) toast('Update check failed: ' + e.message);
   }
 }
+setInterval(() => { if (state.token) checkMobileUpdate(false); }, 300000);
 
 /* ---------------- Startup Boot ---------------- */
 (async function boot() {

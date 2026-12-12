@@ -93,17 +93,29 @@ def main():
 
         # 2. Live Auto-Updater (checks immediately + every 5 minutes even while running)
         updater = ClientAutoUpdater(license_client, poll_interval_ms=300_000)
+        _active_refs = {'window': None, 'controller': None}
 
         def _on_update_ready(new_ver: str, notes: str, staged_path: str):
             if getattr(sys, 'frozen', False):
+                parent_win = _active_refs.get('window')
                 QMessageBox.information(
-                    None,
+                    parent_win,
                     f'LegendX — Updating to v{new_ver}',
                     f'A new LegendX update (v{new_ver}) has been verified and downloaded!\n\n'
                     f'{notes}\n\n'
                     f'LegendX will now restart automatically.',
                 )
+                ctrl = _active_refs.get('controller')
+                if ctrl is not None:
+                    try:
+                        ctrl.shutdown()
+                    except Exception:
+                        pass
+                updater.stop_polling()
                 if ClientAutoUpdater.apply_staged_update_and_restart(staged_path):
+                    app.setQuitOnLastWindowClosed(False)
+                    if parent_win is not None:
+                        parent_win.close()
                     app.quit()
 
         updater.update_available.connect(_on_update_ready)
@@ -120,16 +132,22 @@ def main():
         # 4. ONE Single Frameless Window starting on the Ultra-Minimal CC / DS Picker
         controller = CloudController(game='dbl')
         window = MainWindow(controller)
+        _active_refs['controller'] = controller
+        _active_refs['window'] = window
         window.show_game_hub()
 
         if hasattr(window, 'version_label'):
             window.version_label.setText(f'LegendX v{CLIENT_VERSION}\nTLS Encrypted Cloud')
 
         def _on_logout():
-            controller.unload_account(game='all', blocking=True)
-            license_client.clear_saved_session()
+            try:
+                controller.unload_account(game='all', blocking=True)
+            except Exception:
+                pass
+            license_client.clear_session()
+            app.setQuitOnLastWindowClosed(False)
             window.hide()
-            new_lic = ensure_licensed(app, force_prompt=True)
+            new_lic = ensure_licensed(app, force_prompt=True, default_tab=1)
             if not new_lic:
                 controller.shutdown()
                 updater.stop_polling()
@@ -140,6 +158,9 @@ def main():
             controller.reset_session()
             window.show_game_hub()
             window.show()
+            window.raise_()
+            window.activateWindow()
+            app.setQuitOnLastWindowClosed(True)
 
         def _on_subscription_info():
             # Refresh live license + shared quota from VPS before displaying

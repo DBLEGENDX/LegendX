@@ -5,6 +5,7 @@ engine_dokkan/
 server/
 releases/
 showcase/
+shorts/
 build_tmp/
 .venv/
 graphify-out/

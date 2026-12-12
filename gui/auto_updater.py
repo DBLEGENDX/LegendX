@@ -105,23 +105,61 @@ class ClientAutoUpdater(QObject):
                 return
             cfg = self._lc.load_license_config()
             url = str(cfg.get('server_url') or self._lc._default_server_url()).rstrip('/')
-            if not url:
-                return
-            sess = self._lc.create_pinned_session()
-            resp = sess.get(f'{url}/api/client/version?platform={plat}', timeout=12)
-            if resp.status_code != 200:
-                return
-            info = resp.json()
-            if not isinstance(info, dict) or not info.get('available'):
+            info = None
+            dl_url = ''
+            use_pinned = True
+
+            if url:
+                try:
+                    sess = self._lc.create_pinned_session()
+                    resp = sess.get(f'{url}/api/client/version?platform={plat}', timeout=12)
+                    if resp.status_code == 200:
+                        cand = resp.json()
+                        if isinstance(cand, dict) and cand.get('available'):
+                            info = cand
+                            dl_url = f'{url}/api/client/download?platform={plat}'
+                except Exception:
+                    pass
+
+            # Fallback to official GitHub Releases latest if server has no newer build uploaded
+            gh_asset = 'LegendX.exe' if plat == 'windows' else 'LegendX-macOS.dmg'
+            try:
+                import requests as _req
+                gh_resp = _req.get(
+                    'https://api.github.com/repos/DBLEGENDX/LegendX/releases/latest',
+                    headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'LegendX-Updater'},
+                    timeout=10,
+                )
+                if gh_resp.status_code == 200:
+                    gh = gh_resp.json() or {}
+                    gh_tag = str(gh.get('tag_name') or '').strip().lstrip('vV')
+                    cur_best_ver = _parse_ver((info or {}).get('version') or '0.0.0')
+                    if gh_tag and _parse_ver(gh_tag) > cur_best_ver:
+                        for asset in gh.get('assets') or []:
+                            if str(asset.get('name') or '').lower() == gh_asset.lower():
+                                info = {
+                                    'available': True,
+                                    'version': gh_tag,
+                                    'sha256': '',
+                                    'notes': str(gh.get('name') or f'LegendX v{gh_tag}').strip(),
+                                }
+                                dl_url = str(asset.get('browser_download_url') or '')
+                                use_pinned = False
+                                break
+            except Exception:
+                pass
+
+            if not isinstance(info, dict) or not info.get('available') or not dl_url:
                 return
 
             remote_ver = str(info.get('version') or '1.0.0').strip()
             remote_sha = str(info.get('sha256') or '').strip().lower()
             notes = str(info.get('notes') or 'New LegendX Hub update').strip()
-            if not remote_sha or remote_sha == self._applied_sha:
+            dedup_key = remote_sha or f'ver:{remote_ver}'
+            if dedup_key == self._applied_sha:
                 return
 
-            # NEVER downgrade a newer client to an older build still sitting on the VPS!
+            # NEVER downgrade a newer client to an older build
             r_ver = _parse_ver(remote_ver)
             l_ver = _parse_ver(CLIENT_VERSION)
             if r_ver < l_ver:
@@ -131,6 +169,7 @@ class ClientAutoUpdater(QObject):
             hash_differs = (
                 plat == 'windows'
                 and (r_ver == l_ver)
+                and bool(remote_sha)
                 and bool(self._local_sha)
                 and (remote_sha != self._local_sha.lower())
             )
@@ -138,13 +177,19 @@ class ClientAutoUpdater(QObject):
                 return
 
             self.status_message.emit(f'Downloading LegendX v{remote_ver} update in background…')
-            dl = sess.get(f'{url}/api/client/download?platform={plat}', stream=True, timeout=180)
+            if use_pinned:
+                dl_sess = self._lc.create_pinned_session()
+                dl = dl_sess.get(dl_url, stream=True, timeout=180)
+            else:
+                import requests as _req
+                dl = _req.get(dl_url, stream=True, timeout=180, allow_redirects=True)
             if dl.status_code != 200:
                 return
 
             stage_dir = Path(tempfile.gettempdir()) / 'LegendXHubUpdate'
             stage_dir.mkdir(parents=True, exist_ok=True)
-            staged_file = stage_dir / f'LegendX_{remote_ver}_{remote_sha[:8]}{ext}'
+            tag_short = (remote_sha[:8] if remote_sha else 'gh')
+            staged_file = stage_dir / f'LegendX_{remote_ver}_{tag_short}{ext}'
             h = hashlib.sha256()
             with staged_file.open('wb') as out:
                 for chunk in dl.iter_content(chunk_size=256 * 1024):
@@ -152,7 +197,7 @@ class ClientAutoUpdater(QObject):
                         out.write(chunk)
                         h.update(chunk)
 
-            if h.hexdigest().lower() != remote_sha:
+            if remote_sha and h.hexdigest().lower() != remote_sha:
                 try:
                     staged_file.unlink(missing_ok=True)
                 except OSError:
@@ -160,7 +205,7 @@ class ClientAutoUpdater(QObject):
                 self.status_message.emit('Update download checksum mismatch; will retry later.')
                 return
 
-            self._applied_sha = remote_sha
+            self._applied_sha = dedup_key
             self.update_available.emit(remote_ver, notes, str(staged_file))
         except Exception:
             pass

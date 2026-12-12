@@ -42,6 +42,7 @@ _ALLOWED_HOST_SUFFIXES = (
     '.bandainamco-ol.co.jp',
     '.dblegends.net',
     '.aktsk.com',
+    '.aktsk.jp',
 )
 
 

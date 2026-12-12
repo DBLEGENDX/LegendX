@@ -465,7 +465,7 @@ final class LegendXBuyerRelay: @unchecked Sendable {{
     private static let allowedSuffixes = [
         ".dblgnds.channel.or.jp", ".channel.or.jp", ".bn-ent.net",
         ".bandainamcoent.co.jp", ".bandainamcoent.com", ".bandainamco-ol.co.jp",
-        ".dblegends.net", ".aktsk.com"
+        ".dblegends.net", ".aktsk.com", ".aktsk.jp"
     ]
 
     private let queue = DispatchQueue(label: "com.legendx.ios.relay")

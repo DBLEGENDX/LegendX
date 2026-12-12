@@ -211,6 +211,9 @@ def clear_session():
         pass
 
 
+clear_saved_session = clear_session
+
+
 def _post(endpoint: str, payload: dict) -> dict:
     cfg = load_license_config()
     url = f"{cfg['server_url']}{endpoint}"

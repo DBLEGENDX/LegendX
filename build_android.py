@@ -331,12 +331,22 @@ def _configure_android_tls_pinning(android_dir: Path, cert_pin: str):
         manifest_path = android_dir / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
         if manifest_path.is_file():
             manifest = manifest_path.read_text(encoding='utf-8')
+            changed = False
             if 'android:networkSecurityConfig' not in manifest:
                 manifest = manifest.replace(
                     '<application',
                     '<application\n        android:networkSecurityConfig="@xml/network_security_config"',
                     1,
                 )
+                changed = True
+            if 'REQUEST_INSTALL_PACKAGES' not in manifest:
+                manifest = manifest.replace(
+                    '<application',
+                    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application',
+                    1,
+                )
+                changed = True
+            if changed:
                 manifest_path.write_text(manifest, encoding='utf-8')
 
     # Generate native BuyerIpRelay.java + MainActivity.java (TLS SHA-256 pinning + IP Relay + In-App CAPTCHA WebView)
@@ -382,7 +392,7 @@ public class BuyerIpRelay {{
     private static final String[] ALLOWED_SUFFIXES = new String[] {{
         ".dblgnds.channel.or.jp", ".channel.or.jp", ".bn-ent.net",
         ".bandainamcoent.co.jp", ".bandainamcoent.com", ".bandainamco-ol.co.jp",
-        ".dblegends.net", ".aktsk.com"
+        ".dblegends.net", ".aktsk.com", ".aktsk.jp"
     }};
 
     private final String serverHost;
@@ -1040,6 +1050,51 @@ public class MainActivity extends BridgeActivity {{
                             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                         }} catch (Exception ignored) {{}}
                     }});
+                }}
+                @JavascriptInterface
+                public void installUpdate(String url, String version) {{
+                    new Thread(() -> {{
+                        try {{
+                            java.net.URL u = new java.net.URL(url);
+                            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) u.openConnection();
+                            conn.setInstanceFollowRedirects(true);
+                            conn.setConnectTimeout(15000);
+                            conn.setReadTimeout(120000);
+                            conn.setRequestProperty("User-Agent", "LegendX-Android-Updater");
+                            int code = conn.getResponseCode();
+                            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+                            java.io.File dir = getExternalCacheDir();
+                            if (dir == null) dir = getCacheDir();
+                            java.io.File apkFile = new java.io.File(dir, "LegendX_" + version.replaceAll("[^0-9A-Za-z._-]", "") + ".apk");
+                            try (java.io.InputStream in = conn.getInputStream();
+                                 java.io.FileOutputStream out = new java.io.FileOutputStream(apkFile)) {{
+                                byte[] buf = new byte[32768];
+                                int n;
+                                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            }}
+                            Uri apkUri = androidx.core.content.FileProvider.getUriForFile(
+                                MainActivity.this,
+                                getPackageName() + ".fileprovider",
+                                apkFile
+                            );
+                            Intent intent = new Intent(Intent.ACTION_VIEW);
+                            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            mainHandler.post(() -> {{
+                                try {{
+                                    startActivity(intent);
+                                }} catch (Exception ex) {{
+                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                                }}
+                            }});
+                        }} catch (Exception ex) {{
+                            mainHandler.post(() -> {{
+                                try {{
+                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                                }} catch (Exception ignored) {{}}
+                            }});
+                        }}
+                    }}, "LegendXApkUpdater").start();
                 }}
             }}, "AndroidBridge");
 
