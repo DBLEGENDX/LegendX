@@ -1052,16 +1052,37 @@ class LegendXViewController: CAPBridgeViewController, WKScriptMessageHandler {{
             let game = body["game"] as? String ?? "dbl"
             let name = (body["name"] as? String ?? "save").replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
             let content = body["content"] as? String ?? ""
+            let dir = docsFolder(game: game)
             if !content.isEmpty {{
-                let f = docsFolder(game: game).appendingPathComponent(name + ".json")
+                let f = dir.appendingPathComponent(name + ".json")
                 try? content.write(to: f, atomically: true, encoding: .utf8)
             }}
+            if let ecdB64 = body["ecdB64"] as? String, !ecdB64.isEmpty,
+               let rawEcd = Data(base64Encoded: ecdB64) {{
+                let ef = dir.appendingPathComponent(name + ".ecd")
+                try? rawEcd.write(to: ef, options: .atomic)
+            }}
+            evalJS("window.__onNativeMsg && window.__onNativeMsg(\\(lxQuoteString(reqId)), \\(lxJsonString(["ok": true])));")
+
+        case "listDocSaves":
+            let game = body["game"] as? String ?? "dbl"
+            let dir = docsFolder(game: game)
+            var items: [String] = []
+            if let urls = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {{
+                for u in urls where u.pathExtension.lowercased() == "json" {{
+                    if let txt = try? String(contentsOf: u, encoding: .utf8) {{
+                        items.append(txt)
+                    }}
+                }}
+            }}
+            evalJS("window.__onNativeMsg && window.__onNativeMsg(\\(lxQuoteString(reqId)), \\(lxJsonString(["ok": true, "items": items])));")
 
         case "deleteDocSave":
             let game = body["game"] as? String ?? "dbl"
             let name = (body["name"] as? String ?? "save").replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
-            let f = docsFolder(game: game).appendingPathComponent(name + ".json")
-            try? FileManager.default.removeItem(at: f)
+            let dir = docsFolder(game: game)
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name + ".json"))
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name + ".ecd"))
 
         case "openExternal":
             if let urlStr = body["url"] as? String, let u = URL(string: urlStr) {{

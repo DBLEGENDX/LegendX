@@ -860,6 +860,7 @@ function stopNativeRelay() {
 function openExternalUrl(url) {
   if (!url) return;
   if (HAS_IOS_NATIVE) callIosNative('openExternal', { url });
+  else if (HAS_ANDROID_NATIVE && window.AndroidBridge.openExternal) window.AndroidBridge.openExternal(url);
   else window.open(url, '_blank');
 }
 
@@ -915,11 +916,47 @@ function putSaveFromBundle(bundle) {
     updatedAt: new Date().toISOString(),
   };
   setSaves(all);
+  const jsonText = JSON.stringify(all[bundle.save_name], null, 2);
+  const ecdB64 = (state.game === 'dbl' && bundle.files['ecd1bb8b626d380e93748523485ef051'])
+    ? String(bundle.files['ecd1bb8b626d380e93748523485ef051'])
+    : '';
   if (HAS_IOS_NATIVE) {
-    callIosNative('syncDocSave', { game: state.game, name: bundle.save_name, content: JSON.stringify(all[bundle.save_name], null, 2) });
+    callIosNative('syncDocSave', { game: state.game, name: bundle.save_name, content: jsonText, ecdB64 });
+  } else if (HAS_ANDROID_NATIVE && window.AndroidBridge.syncDocSave) {
+    try { window.AndroidBridge.syncDocSave(state.game, bundle.save_name, jsonText, ecdB64); } catch {}
   }
   renderSaves();
   renderMfToggles();
+}
+
+async function syncSavesFromPhoneFolder() {
+  let rawItems = [];
+  try {
+    if (HAS_IOS_NATIVE) {
+      const res = await callIosNative('listDocSaves', { game: state.game }, true);
+      if (res && Array.isArray(res.items)) rawItems = res.items;
+    } else if (HAS_ANDROID_NATIVE && window.AndroidBridge.listDocSaves) {
+      rawItems = JSON.parse(window.AndroidBridge.listDocSaves(state.game) || '[]');
+    }
+  } catch {}
+  if (!rawItems.length) return;
+  const all = getSaves();
+  let changed = false;
+  rawItems.forEach(txt => {
+    try {
+      const obj = JSON.parse(txt);
+      if (obj && obj.name && obj.files && !all[obj.name]) {
+        all[obj.name] = obj;
+        changed = true;
+      }
+    } catch {}
+  });
+  if (changed) {
+    setSaves(all);
+    state.mfSelected = Object.keys(all);
+    renderSaves();
+    renderMfToggles();
+  }
 }
 
 function buildExportContent(entry) {
@@ -1081,6 +1118,7 @@ function selectGame(game) {
   applySummary({ loaded: false });
   renderSaves();
   renderMfToggles();
+  syncSavesFromPhoneFolder();
   showScreen('scrMain');
   showTab('home');
   startEventsPolling();
@@ -1353,6 +1391,9 @@ function confirmDeleteSave(name) {
       delete all[name];
       setSaves(all);
       if (HAS_IOS_NATIVE) callIosNative('deleteDocSave', { game: state.game, name });
+      else if (HAS_ANDROID_NATIVE && window.AndroidBridge.deleteDocSave) {
+        try { window.AndroidBridge.deleteDocSave(state.game, name); } catch {}
+      }
       if (state.loadedSave === name) unloadAccount();
       renderSaves();
       renderMfToggles();

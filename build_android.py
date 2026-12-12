@@ -245,6 +245,66 @@ def _sync_mobile_config(version: str) -> tuple[str, str]:
     return server_url, cert_pin
 
 
+def _prepare_android_icons(android_dir: Path):
+    """Replace stock Capacitor launcher icons & splash with official LegendX icon."""
+    icon_src = ROOT / 'assets' / 'resources' / 'icons' / 'LegendX.png'
+    if not icon_src.is_file():
+        return
+    res_dir = android_dir / 'app' / 'src' / 'main' / 'res'
+    try:
+        from PIL import Image
+        with Image.open(icon_src) as im:
+            im = im.convert('RGBA')
+            # Adaptive + legacy mipmap densities
+            densities = {
+                'mipmap-mdpi': (48, 108),
+                'mipmap-hdpi': (72, 162),
+                'mipmap-xhdpi': (96, 216),
+                'mipmap-xxhdpi': (144, 324),
+                'mipmap-xxxhdpi': (192, 432),
+            }
+            for folder, (legacy_px, fg_px) in densities.items():
+                mdir = res_dir / folder
+                if not mdir.is_dir():
+                    continue
+                # Legacy square + round icons on pure white
+                leg = Image.new('RGBA', (legacy_px, legacy_px), (255, 255, 255, 255))
+                pad = max(2, int(legacy_px * 0.10))
+                fg_leg = im.resize((legacy_px - 2 * pad, legacy_px - 2 * pad), Image.Resampling.LANCZOS)
+                leg.paste(fg_leg, (pad, pad), fg_leg)
+                leg.save(mdir / 'ic_launcher.png', format='PNG')
+                leg.save(mdir / 'ic_launcher_round.png', format='PNG')
+
+                # Adaptive foreground (transparent padding around 64% safe zone)
+                fg_canvas = Image.new('RGBA', (fg_px, fg_px), (0, 0, 0, 0))
+                inner = int(fg_px * 0.62)
+                fg_inner = im.resize((inner, inner), Image.Resampling.LANCZOS)
+                off = (fg_px - inner) // 2
+                fg_canvas.paste(fg_inner, (off, off), fg_inner)
+                fg_canvas.save(mdir / 'ic_launcher_foreground.png', format='PNG')
+
+            # Clean vector override if any so @mipmap/ic_launcher_foreground is always used
+            v24 = res_dir / 'drawable-v24' / 'ic_launcher_foreground.xml'
+            if v24.is_file():
+                v24.unlink(missing_ok=True)
+
+            # Ceramic White splash screens matching LegendX brand
+            for sp_path in res_dir.rglob('splash.png'):
+                try:
+                    with Image.open(sp_path) as existing:
+                        w, h = existing.size
+                    sp = Image.new('RGB', (w, h), (247, 249, 252))
+                    sz = max(64, int(min(w, h) * 0.28))
+                    logo = im.resize((sz, sz), Image.Resampling.LANCZOS)
+                    sp.paste(logo, ((w - sz) // 2, (h - sz) // 2), logo)
+                    sp.save(sp_path, format='PNG')
+                except Exception:
+                    pass
+        print('[OK] Installed LegendX Android launcher icons & Ceramic White splash screens.', flush=True)
+    except Exception as exc:
+        print(f'[WARN] Could not generate Android icons: {exc}', flush=True)
+
+
 def _configure_android_tls_pinning(android_dir: Path, cert_pin: str):
     """Embed server_cert.pem + network_security_config + exact SHA-256 WebView cert pinning."""
     res_dir = android_dir / 'app' / 'src' / 'main' / 'res'
@@ -566,7 +626,11 @@ public class BuyerIpRelay {{
         java_src = f"""package com.legendx.hub;
 
 import android.app.Dialog;
+import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
+import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
@@ -576,6 +640,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -631,24 +696,47 @@ public class MainActivity extends BridgeActivity {{
         return false;
     }}
 
-    private String saveExportToDownloads(String filename, String content) {{
-        String safeName = (filename == null ? "save.json" : filename).replaceAll("[^A-Za-z0-9._-]", "_");
-        byte[] data = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+    private static String gameSubfolder(String game) {{
+        return (game != null && game.trim().equalsIgnoreCase("dokkan")) ? "DBD" : "DBL";
+    }}
+
+    private File privateSavesDir(String game) {{
+        File base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+        if (base == null) base = getFilesDir();
+        File dir = new File(new File(base, "LegendX"), gameSubfolder(game));
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }}
+
+    private String writePublicDownload(String subDir, String safeName, String mime, byte[] data) {{
         try {{
+            String relPath = Environment.DIRECTORY_DOWNLOADS + "/LegendX" + (subDir.isEmpty() ? "" : "/" + subDir);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+                ContentResolver cr = getContentResolver();
+                Uri col = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                String sel = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " IN (?,?)";
+                try (Cursor c = cr.query(col, new String[]{{ MediaStore.MediaColumns._ID }}, sel, new String[]{{ safeName, relPath, relPath + "/" }}, null)) {{
+                    if (c != null) {{
+                        while (c.moveToNext()) {{
+                            long id = c.getLong(0);
+                            cr.delete(ContentUris.withAppendedId(col, id), null, null);
+                        }}
+                    }}
+                }} catch (Exception ignored) {{}}
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
-                cv.put(MediaStore.Downloads.MIME_TYPE, "application/json");
-                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/LegendX");
-                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, relPath);
+                Uri uri = cr.insert(col, cv);
                 if (uri != null) {{
-                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {{
+                    try (OutputStream os = cr.openOutputStream(uri)) {{
                         if (os != null) os.write(data);
                     }}
-                    return "Downloads/LegendX/" + safeName;
+                    return relPath + "/" + safeName;
                 }}
             }}
-            File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "LegendX");
+            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            File dir = subDir.isEmpty() ? new File(dl, "LegendX") : new File(new File(dl, "LegendX"), subDir);
             if (!dir.exists()) dir.mkdirs();
             File outFile = new File(dir, safeName);
             try (FileOutputStream fos = new FileOutputStream(outFile)) {{
@@ -658,6 +746,92 @@ public class MainActivity extends BridgeActivity {{
         }} catch (Exception ex) {{
             return "ERR:" + ex.getMessage();
         }}
+    }}
+
+    private String saveExportToDownloads(String filename, String content) {{
+        String safeName = (filename == null ? "save.json" : filename).replaceAll("[^A-Za-z0-9._-]", "_");
+        byte[] data = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+        String res = writePublicDownload("", safeName, "application/json", data);
+        if (res.startsWith("ERR:")) {{
+            try {{
+                File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "LegendX");
+                if (!dir.exists()) dir.mkdirs();
+                File outFile = new File(dir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {{
+                    fos.write(data);
+                }}
+                return outFile.getAbsolutePath();
+            }} catch (Exception ex) {{
+                return "ERR:" + ex.getMessage();
+            }}
+        }}
+        return res;
+    }}
+
+    private String syncSaveToPhoneFolders(String game, String name, String content, String ecdB64) {{
+        String sub = gameSubfolder(game);
+        String safe = (name == null ? "save" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safe.isEmpty()) safe = "save";
+        byte[] jsonBytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+        if (jsonBytes.length > 0) {{
+            try {{
+                File privFile = new File(privateSavesDir(game), safe + ".json");
+                try (FileOutputStream fos = new FileOutputStream(privFile)) {{
+                    fos.write(jsonBytes);
+                }}
+            }} catch (Exception ignored) {{}}
+            writePublicDownload(sub, safe + ".json", "application/json", jsonBytes);
+        }}
+        if (ecdB64 != null && !ecdB64.trim().isEmpty()) {{
+            try {{
+                byte[] rawEcd = Base64.decode(ecdB64.trim(), Base64.DEFAULT);
+                if (rawEcd != null && rawEcd.length > 0) {{
+                    try {{
+                        File privEcd = new File(privateSavesDir(game), safe + ".ecd");
+                        try (FileOutputStream fos = new FileOutputStream(privEcd)) {{
+                            fos.write(rawEcd);
+                        }}
+                    }} catch (Exception ignored) {{}}
+                    writePublicDownload(sub, safe + ".ecd", "application/octet-stream", rawEcd);
+                }}
+            }} catch (Exception ignored) {{}}
+        }}
+        return "Downloads/LegendX/" + sub + "/" + safe + ".json";
+    }}
+
+    private void deleteSaveFromPhoneFolders(String game, String name) {{
+        String sub = gameSubfolder(game);
+        String safe = (name == null ? "save" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+        try {{ new File(privateSavesDir(game), safe + ".json").delete(); }} catch (Exception ignored) {{}}
+        try {{ new File(privateSavesDir(game), safe + ".ecd").delete(); }} catch (Exception ignored) {{}}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+            String relPath = Environment.DIRECTORY_DOWNLOADS + "/LegendX/" + sub + "/";
+            ContentResolver cr = getContentResolver();
+            Uri col = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            for (String fn : new String[]{{ safe + ".json", safe + ".ecd" }}) {{
+                try {{
+                    String sel = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " IN (?,?)";
+                    cr.delete(col, sel, new String[]{{ fn, relPath, relPath + "/" }});
+                }} catch (Exception ignored) {{}}
+            }}
+        }}
+    }}
+
+    private String listSavesFromPhoneFolder(String game) {{
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {{
+            File dir = privateSavesDir(game);
+            File[] files = dir.listFiles();
+            if (files != null) {{
+                for (File f : files) {{
+                    if (f.isFile() && f.getName().endsWith(".json")) {{
+                        byte[] bytes = java.nio.file.Files.readAllBytes(f.toPath());
+                        arr.put(new String(bytes, StandardCharsets.UTF_8));
+                    }}
+                }}
+            }}
+        }} catch (Exception ignored) {{}}
+        return arr.toString();
     }}
 
     private static String extractBandaiCode(String url) {{
@@ -828,6 +1002,26 @@ public class MainActivity extends BridgeActivity {{
                 public String exportFile(String filename, String content) {{
                     return saveExportToDownloads(filename, content);
                 }}
+                @JavascriptInterface
+                public String syncDocSave(String game, String name, String content, String ecdB64) {{
+                    return syncSaveToPhoneFolders(game, name, content, ecdB64);
+                }}
+                @JavascriptInterface
+                public void deleteDocSave(String game, String name) {{
+                    deleteSaveFromPhoneFolders(game, name);
+                }}
+                @JavascriptInterface
+                public String listDocSaves(String game) {{
+                    return listSavesFromPhoneFolder(game);
+                }}
+                @JavascriptInterface
+                public void openExternal(String url) {{
+                    mainHandler.post(() -> {{
+                        try {{
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                        }} catch (Exception ignored) {{}}
+                    }});
+                }}
             }}, "AndroidBridge");
 
             this.bridge.setWebViewClient(new BridgeWebViewClient(this.bridge) {{
@@ -895,6 +1089,7 @@ def build_android(debug: bool = False, version: str = CLIENT_VERSION, clean: boo
             vg = vars_gradle.read_text(encoding='utf-8')
             vg = re.sub(r'minSdkVersion\s*=\s*\d+', 'minSdkVersion = 28', vg)
             vars_gradle.write_text(vg, encoding='utf-8')
+        _prepare_android_icons(android_dir)
         _configure_android_tls_pinning(android_dir, cert_pin)
         sdk_escaped = str(sdk_dir).replace('\\', '\\\\').replace(':', '\\:')
         (android_dir / 'local.properties').write_text(f'sdk.dir={sdk_escaped}\n', encoding='utf-8')
