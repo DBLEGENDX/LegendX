@@ -806,11 +806,19 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         cancelBtn.addTarget(self, action: #selector(onCancelTap), for: .touchUpInside)
         cancelBtn.translatesAutoresizingMaskIntoConstraints = false
 
+        let reloadBtn = UIButton(type: .system)
+        reloadBtn.setTitle("Reload", for: .normal)
+        reloadBtn.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        reloadBtn.setTitleColor(UIColor(red: 0.01, green: 0.52, blue: 0.78, alpha: 1.0), for: .normal)
+        reloadBtn.addTarget(self, action: #selector(onReloadTap), for: .touchUpInside)
+        reloadBtn.translatesAutoresizingMaskIntoConstraints = false
+
         let sep = UIView()
         sep.backgroundColor = UIColor(red: 0.90, green: 0.91, blue: 0.94, alpha: 1.0)
         sep.translatesAutoresizingMaskIntoConstraints = false
 
         header.addSubview(titleLbl)
+        header.addSubview(reloadBtn)
         header.addSubview(cancelBtn)
         header.addSubview(sep)
 
@@ -839,6 +847,9 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
 
             cancelBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             cancelBtn.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -18),
+
+            reloadBtn.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            reloadBtn.trailingAnchor.constraint(equalTo: cancelBtn.leadingAnchor, constant: -16),
 
             sep.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             sep.trailingAnchor.constraint(equalTo: header.trailingAnchor),
@@ -877,6 +888,10 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         finish(token: "", error: "Cancelled by user.")
     }}
 
+    @objc private func onReloadTap() {{
+        webView?.reload()
+    }}
+
     private func extractBandaiCode(from url: String) -> String {{
         guard url.lowercased().contains("dble.bn-ent.net") else {{ return "" }}
         let pattern = "[?&](?:code|authorization_code|oauth_code)=([A-Za-z0-9_-]{{44}})(?:&|$)"
@@ -891,7 +906,7 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
 
     private func pollDokkanPage() {{
         guard !resolved else {{ return }}
-        webView.evaluateJavaScript("document.body ? (document.body.innerText || '') : ''") {{ [weak self] val, _ in
+        webView.evaluateJavaScript("(document.body && (document.body.innerText || document.body.textContent)) || ''") {{ [weak self] val, _ in
             guard let self = self, !self.resolved, let text = val as? String else {{ return }}
             let low = text.lowercased()
             if (low.contains("captcha_result") && low.contains("success")) || low.contains("verification completed") {{
@@ -1025,10 +1040,17 @@ class LegendXViewController: CAPBridgeViewController, WKScriptMessageHandler {{
             let cid = body["cid"] as? String ?? ""
             let url = body["url"] as? String ?? ""
             let kind = body["kind"] as? String ?? "captcha"
-            let vc = LegendXChallengeVC(url: url, kind: kind) {{ [weak self] token, err in
-                self?.evalJS("window.__onNativeChallengeResult && window.__onNativeChallengeResult(\\(lxQuoteString(cid)), \\(lxQuoteString(token)), \\(lxQuoteString(err)));")
+            DispatchQueue.main.async {{ [weak self] in
+                guard let self = self else {{ return }}
+                let vc = LegendXChallengeVC(url: url, kind: kind) {{ [weak self] token, err in
+                    self?.evalJS("window.__onNativeChallengeResult && window.__onNativeChallengeResult(\\(lxQuoteString(cid)), \\(lxQuoteString(token)), \\(lxQuoteString(err)));")
+                }}
+                var presenter: UIViewController = self
+                while let top = presenter.presentedViewController, !top.isBeingDismissed {{
+                    presenter = top
+                }}
+                presenter.present(vc, animated: true)
             }}
-            present(vc, animated: true)
 
         case "exportFile":
             let rawName = body["filename"] as? String ?? "save.json"

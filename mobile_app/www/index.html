@@ -1240,8 +1240,13 @@ function startEventsPolling() {
     if (!state.pollActive || !state.token) return;
     try {
       const data = await api('/api/engine/events?since=' + state.cursor + '&wait=1.5&game=' + encodeURIComponent(state.game), { timeoutMs: 12000 });
-      if (data.cursor != null) state.cursor = data.cursor;
-      (data.events || []).forEach(handleEngineEvent);
+      const nextSeq = data.next_seq != null ? data.next_seq : data.cursor;
+      if (nextSeq != null) state.cursor = Math.max(state.cursor, Number(nextSeq) || 0);
+      const batch = data.events || [];
+      batch.forEach(ev => {
+        if (ev && ev.seq != null) state.cursor = Math.max(state.cursor, Number(ev.seq) || 0);
+        handleEngineEvent(ev);
+      });
     } catch {}
     if (state.pollActive) state.pollTimer = setTimeout(loop, 250);
   };
@@ -1274,7 +1279,7 @@ function handleEngineEvent(ev) {
   } else if (t === 'save_sync' && ev.bundle) {
     putSaveFromBundle(ev.bundle);
     toast('Account saved to phone');
-  } else if (t === 'challenge') {
+  } else if (t === 'browser_challenge' || t === 'challenge') {
     handleIncomingChallenge(ev);
   } else if (t === 'action_finished') {
     const a = ev.action;
@@ -1325,10 +1330,12 @@ function handleIncomingChallenge(ev) {
   state.lastChallenge = cid;
 
   if (HAS_IOS_NATIVE) {
+    appendLog('info', 'Opening in-app verification window...');
     callIosNative('openChallenge', { cid, url, kind });
     return;
   }
   if (HAS_ANDROID_NATIVE && window.AndroidBridge.openChallenge) {
+    appendLog('info', 'Opening in-app verification window...');
     window.AndroidBridge.openChallenge(cid, url, kind);
     return;
   }

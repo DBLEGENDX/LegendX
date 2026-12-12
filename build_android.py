@@ -950,7 +950,7 @@ public class MainActivity extends BridgeActivity {{
                 final Runnable pollDokkan = new Runnable() {{
                     @Override public void run() {{
                         if (resolved.get() || !dlg.isShowing()) return;
-                        wv.evaluateJavascript("document.body ? (document.body.innerText || '') : ''", value -> {{
+                        wv.evaluateJavascript("(document.body && (document.body.innerText || document.body.textContent)) || ''", value -> {{
                             if (resolved.get()) return;
                             String low = value == null ? "" : value.toLowerCase();
                             if ((low.contains("captcha_result") && low.contains("success")) || low.contains("verification completed")) {{
