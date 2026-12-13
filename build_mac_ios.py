@@ -400,6 +400,7 @@ final class LegendXPinnedHttp: NSObject, URLSessionDelegate, @unchecked Sendable
         cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         cfg.urlCache = nil
         cfg.connectionProxyDictionary = [:]
+        cfg.httpMaximumConnectionsPerHost = 12
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 60
         return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
@@ -426,6 +427,7 @@ final class LegendXPinnedHttp: NSObject, URLSessionDelegate, @unchecked Sendable
         }}
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: max(5.0, timeoutSec))
         req.httpMethod = method.uppercased()
+        req.setValue("close", forHTTPHeaderField: "Connection")
         for (k, v) in headers {{
             req.setValue(v, forHTTPHeaderField: k)
         }}
