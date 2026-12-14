@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.3'
+CLIENT_VERSION = '2.0.4'
 
 
 def _parse_ver(v: str) -> tuple:
@@ -270,11 +270,18 @@ rm -f "$0"
             return False
 
         parent_pid = str(os.environ.get('NUITKA_ONEFILE_PARENT') or '').strip()
+        if not parent_pid and getattr(sys, '_MEIPASS', None):
+            try:
+                ppid = os.getppid()
+                if ppid and ppid != pid:
+                    parent_pid = str(ppid)
+            except Exception:
+                pass
         wait_parent_block = ''
         if parent_pid.isdigit() and int(parent_pid) != pid:
             wait_parent_block = f""":waitparent
 tasklist /FI "PID eq {parent_pid}" 2>NUL | find /I "{parent_pid}" >NUL
-if "%ERRORLEVEL%"=="0" (
+if not errorlevel 1 (
     timeout /t 1 /nobreak >NUL
     goto waitparent
 )
@@ -283,22 +290,25 @@ if "%ERRORLEVEL%"=="0" (
         bat_path = Path(tempfile.gettempdir()) / f'legendx_swap_{pid}.bat'
         bat_script = f"""@echo off
 setlocal
+set _MEIPASS2=
+set NUITKA_ONEFILE_PARENT=
+set NUITKA_ONEFILE_BINARY=
 :waitloop
 tasklist /FI "PID eq {pid}" 2>NUL | find /I "{pid}" >NUL
-if "%ERRORLEVEL%"=="0" (
+if not errorlevel 1 (
     timeout /t 1 /nobreak >NUL
     goto waitloop
 )
 {wait_parent_block}timeout /t 1 /nobreak >NUL
 set /a tries=0
 :copyloop
-copy /Y "{staged}" "{target}" >NUL
-if "%ERRORLEVEL%"=="0" (
+copy /Y "{staged}" "{target}" >NUL 2>&1
+if not errorlevel 1 (
     del /F /Q "{staged}" >NUL 2>&1
     goto launch
 )
 set /a tries+=1
-if %tries% LSS 10 (
+if %tries% LSS 20 (
     timeout /t 1 /nobreak >NUL
     goto copyloop
 )
