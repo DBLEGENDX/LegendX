@@ -438,6 +438,7 @@ class AccountsPage(BasePage):
         bandai = QGroupBox('Bandai ID (Import or Link Your Own Account)')
         self.bandai_box = bandai
         bandai_form = form_layout(bandai)
+        self.bandai_form = bandai_form
         self.bandai_guide = QLabel(
             '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
             '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
@@ -454,6 +455,7 @@ class AccountsPage(BasePage):
         import_button = ActionButton('Import with Bandai ID', 'bandai', accent=True)
         import_button.clicked.connect(self._import_bandai)
         self._busy_sensitive.append(import_button)
+        self.bandai_import_button = import_button
         self.link_button = self.bind_action(ActionButton('Link loaded account', 'link'), 'link_bandai')
         self.dokkan_guide_button = ActionButton('LDPlayer 14 Setup Guide', 'info')
         self.dokkan_guide_button.clicked.connect(
@@ -563,13 +565,15 @@ class AccountsPage(BasePage):
             emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
             self.bandai_box.setTitle(f'Link Account ({emu_label} — Android / iOS / JP)')
             self.bandai_guide.setText(
-                '• Link: Select or load a Dokkan save on the left, then click Link loaded account.\n'
+                '• Select or load a Dokkan save on the left, then click Link loaded account.\n'
                 f'• LegendX clears old emulator data, injects your save headlessly into {emu_label}, '
                 'and launches Dokkan so you can link with Google or Bandai Namco ID.'
             )
             self.link_button.setText(f'Link loaded account ({emu_label})')
             self.dokkan_guide_button.setText(f'{emu_label} Setup Guide')
             self.dokkan_guide_button.show()
+            for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):
+                self.bandai_form.setRowVisible(w, False)
         else:
             self.bandai_box.setTitle('Bandai ID (Import or Link Your Own Account)')
             self.bandai_guide.setText(
@@ -578,6 +582,8 @@ class AccountsPage(BasePage):
             )
             self.link_button.setText('Link loaded account')
             self.dokkan_guide_button.hide()
+            for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):
+                self.bandai_form.setRowVisible(w, True)
 
     def _create_fresh(self):
         if self._busy:
