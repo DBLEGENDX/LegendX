@@ -686,6 +686,57 @@ class MainWindow(QMainWindow):
             return None
         self.log_panel.append(level, message)
         self._log_file.write(level, message)
+        self._maybe_show_guidance_popup(message)
+
+    def _maybe_show_guidance_popup(self, message: str):
+        """Show clear, actionable popups when buyers hit common DBL/Bandai/Co-Op setup mistakes."""
+        import time as _time
+        low = str(message or '').lower()
+        now = _time.monotonic()
+        last_map = getattr(self, '_guidance_popup_ts', None)
+        if last_map is None:
+            last_map = {}
+            self._guidance_popup_ts = last_map
+
+        def _can_show(key: str, cooldown: float = 20.0) -> bool:
+            if (now - float(last_map.get(key, 0.0))) < cooldown:
+                return False
+            last_map[key] = now
+            return True
+
+        if ('status=1003' in low and 'bandai' in low) and _can_show('bandai_1003'):
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self,
+                'Bandai Namco ID — Save Not Found (Error 1003)',
+                'Bandai returned Error 1003: no DB Legends Data Transfer save was found for this login.\n\n'
+                'How to fix this:\n'
+                '1. Web Store link ≠ Data Transfer link!\n'
+                '   Open DBL on your phone → Menu → Other → Data Transfer Settings → Bandai Namco ID\n'
+                '   and make sure it is linked there (if it already says linked, unlink & re-link once).\n'
+                '2. Check your Region (Global vs Japan) and OS (Android vs iOS) match your phone.\n'
+                '3. Check the browser popup did not auto-sign into a different/old Bandai email.\n'
+                '4. If 2FA took >60s, the login token expired — click Import again to retry.\n\n'
+                'Tip (Android): You can also import directly with your ECD file in Accounts (no Bandai ID or 24h cooldown!).',
+            ))
+        elif ('cmdid=5632' in low and 'status=32764' in low) and _can_show('coop_locked_32764'):
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self,
+                'Co-Op / Raid Locked on This Account',
+                'DBL refused Co-Op/Raid (status=32764) because this account has not unlocked Hyperdimensional Co-Op yet.\n\n'
+                'How to fix:\n'
+                '• Run Story Normal (Parts 1–2) first on this save until Co-Op is unlocked.\n'
+                '• Then run Raid Auto / Co-Op Auto with 2 unlocked accounts!',
+            ))
+        elif ('status=903' in low or 'already done the login' in low) and _can_show('dbl_903', cooldown=45.0):
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self,
+                'Account Already Logged In (Error 903)',
+                'DBL says this account is already logged in somewhere else (status=903).\n\n'
+                'How to fix:\n'
+                '• Close Dragon Ball Legends on your phone if it is open.\n'
+                '• Do not run the same save in Single Farm and Multi-Farm at the same time.\n'
+                '• Wait 30–60 seconds and try again.',
+            ))
 
     def _animate_page_in(self, widget):
         """Silky 220ms OutCubic fade-in when switching pages."""

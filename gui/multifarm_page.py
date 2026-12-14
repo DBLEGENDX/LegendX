@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -126,7 +127,7 @@ class MultiFarmPage(BasePage):
         top_row.addWidget(self.plan_limit_label)
 
         top_row.addSpacing(14)
-        self.claim_after_check = QCheckBox('Claim gifts & missions after Full Farm')
+        self.claim_after_check = QCheckBox('Claim gifts && missions after Full Farm')
         self.claim_after_check.setChecked(True)
         top_row.addWidget(self.claim_after_check)
         top_row.addStretch(1)
@@ -159,7 +160,7 @@ class MultiFarmPage(BasePage):
         root.addWidget(controls_box)
 
         # --- Accounts table ---
-        table_box = QGroupBox('Accounts & live status')
+        table_box = QGroupBox('Accounts && live status')
         table_layout = QVBoxLayout(table_box)
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
@@ -327,9 +328,31 @@ class MultiFarmPage(BasePage):
 
     def _start_selected(self):
         saves = self._selected_saves()
-        if not saves:
-            return self.show_error(self, 'Select at least one account to farm.')
         mode = str(self.mode_combo.currentData() or 'full_farm')
+        if not saves:
+            if mode in ('raid_auto', 'coop_auto'):
+                QMessageBox.warning(
+                    self,
+                    'Select 2 Accounts for Raid / Co-Op Auto',
+                    'Raid Auto and Co-Op Auto play together using 2 of your own accounts (Host + Partner).\n\n'
+                    '1. Check at least 2 saves in the Accounts table below.\n'
+                    '2. Both saves must have Story Part 1–2 cleared (to unlock Co-Op/Raid).\n'
+                    '3. Do not leave either save connected on the single Farm tab at the same time.',
+                )
+                return None
+            return self.show_error(self, 'Select at least one account to farm.')
+        if mode in ('raid_auto', 'coop_auto') and len(saves) < 2:
+            QMessageBox.warning(
+                self,
+                '2 Accounts Required',
+                'Raid Auto and Co-Op Auto require 2 accounts (Host + Partner) to create and join a room together.\n\n'
+                '• Please check at least 2 saves in the table below.\n'
+                '• Both saves must have Story Part 1–2 cleared so Co-Op/Raid is unlocked.\n'
+                '• Close DBL on your phone and avoid running the same save on the main tab at the same time.',
+            )
+            return None
+        if mode in ('raid_auto', 'coop_auto') and self.concurrency_spin.value() < 2:
+            self.concurrency_spin.setValue(min(2, self.concurrency_spin.maximum()))
         claim_after = bool(self.claim_after_check.isChecked())
         if self._cloud_controller is not None:
             to_start = [s for s in saves if s not in self._workers]
