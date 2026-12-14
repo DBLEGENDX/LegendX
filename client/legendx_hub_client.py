@@ -117,6 +117,9 @@ def main():
                     if parent_win is not None:
                         parent_win.close()
                     app.quit()
+                    if sys.platform == 'win32':
+                        import os as _os
+                        _os._exit(0)
 
         updater.update_available.connect(_on_update_ready)
         updater.start_polling()

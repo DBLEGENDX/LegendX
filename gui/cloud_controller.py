@@ -493,11 +493,13 @@ class CloudController(QObject):
             'load_account', 'load_ecd_bytes', 'load_ecd_file',
             'run_all_farm', 'run_story', 'run_events',
             'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',
+            'run_raid_auto', 'run_coop_auto', 'run_daily_spin',
         ):
             self._allow_interactive_challenge = True
         if send_action in (
             'load_account', 'run_all_farm', 'run_story', 'run_events',
             'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',
+            'run_raid_auto', 'run_coop_auto', 'run_daily_spin',
         ):
             data['settings'] = load_local_settings()
 

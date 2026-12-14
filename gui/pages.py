@@ -684,6 +684,9 @@ class FarmPage(BasePage):
         farm_all = self.bind_action(tile(ActionButton('Farm everything', 'farm', accent=True)), 'run_all_farm')
         boss_rush = self.bind_action(tile(ActionButton('Farm Boss Rush', 'event')), 'run_boss_rush')
         auto_missions = self.bind_action(tile(ActionButton('Farm remaining missions', 'mission')), 'run_auto_missions')
+        raid_auto = self.bind_action(tile(ActionButton('Raid Auto (2-Acc + CC)', 'event')), 'run_raid_auto')
+        coop_auto = self.bind_action(tile(ActionButton('Co-Op Auto (2-Acc + CC)', 'event')), 'run_coop_auto')
+        daily_spin = self.bind_action(tile(ActionButton('Daily Spin Wheel (0 CC)', 'farm')), 'run_daily_spin')
         # Primary action on its own row, then pairs: normal | hard.
         modes.addWidget(farm_all, 0, 0, 1, 2)
         modes.addWidget(story_normal, 1, 0)
@@ -692,6 +695,9 @@ class FarmPage(BasePage):
         modes.addWidget(events_hard, 2, 1)
         modes.addWidget(boss_rush, 3, 0)
         modes.addWidget(auto_missions, 3, 1)
+        modes.addWidget(raid_auto, 4, 0)
+        modes.addWidget(coop_auto, 4, 1)
+        modes.addWidget(daily_spin, 5, 0, 1, 2)
         modes.setColumnStretch(0, 1)
         modes.setColumnStretch(1, 1)
         controls_root.addWidget(modes_card)
@@ -750,7 +756,7 @@ class FarmPage(BasePage):
         super().set_busy(busy)
 
     def begin_tracking(self, action):
-        labels = {'run_story': tr('farm.tracking_story', self.language), 'run_events': tr('farm.tracking_events', self.language), 'run_all_farm': tr('farm.tracking_all', self.language), 'run_stage_repeated': tr('farm.tracking_stage', self.language), 'automissions': tr('action.auto_missions', self.language), 'run_auto_missions': tr('action.auto_missions', self.language), 'run_boss_rush': tr('action.boss_rush', self.language)}
+        labels = {'run_story': tr('farm.tracking_story', self.language), 'run_events': tr('farm.tracking_events', self.language), 'run_all_farm': tr('farm.tracking_all', self.language), 'run_stage_repeated': tr('farm.tracking_stage', self.language), 'automissions': tr('action.auto_missions', self.language), 'run_auto_missions': tr('action.auto_missions', self.language), 'run_boss_rush': tr('action.boss_rush', self.language), 'run_raid_auto': 'Raid Auto (2-Account)', 'run_coop_auto': 'Co-Op Auto (2-Account)', 'run_daily_spin': 'Daily Spin Wheel'}
         self.monitor.begin_session(labels.get(action, 'Farm DB Legends'))
         self.return_button.setEnabled(False)
         self.content_stack.setCurrentWidget(self.monitor_page)

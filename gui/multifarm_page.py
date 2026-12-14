@@ -53,6 +53,9 @@ MODES = (
     ('events_normal', 'Events (Normal)'),
     ('events_hard', 'Events (Hard)'),
     ('boss_rush', 'Boss Rush'),
+    ('raid_auto', 'Raid Auto (2-Acc + CC)'),
+    ('coop_auto', 'Co-Op Auto (2-Acc + CC)'),
+    ('daily_spin', 'Daily Spin Wheel (0 CC)'),
     ('auto_missions', 'Auto-Missions'),
     ('claim_all', 'Claim All Gifts + Missions'),
 )

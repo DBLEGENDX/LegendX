@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.5'
+CLIENT_VERSION = '2.0.6'
 
 
 def _parse_ver(v: str) -> tuple:
@@ -79,9 +79,23 @@ class ClientAutoUpdater(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(max(30_000, int(poll_interval_ms)))
         self._timer.timeout.connect(self.check_async)
+        self._cleanup_old_backup()
+
+    @staticmethod
+    def _cleanup_old_backup():
+        """Clean up leftover .old backup from a previous Booster-style self-update."""
+        try:
+            exe = _current_exe_path()
+            if exe is not None and sys.platform == 'win32':
+                old_bak = Path(str(exe) + '.old')
+                if old_bak.is_file():
+                    old_bak.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     def start_polling(self):
-        self.check_async()
+        # Give UI 2.5s to finish splash/intro (just like Booster), then check immediately + poll
+        QTimer.singleShot(2500, self.check_async)
         self._timer.start()
 
     def stop_polling(self):
@@ -159,21 +173,19 @@ class ClientAutoUpdater(QObject):
             if dedup_key == self._applied_sha:
                 return
 
-            # NEVER downgrade a newer client to an older build
+            # Booster-style cryptographic SHA-256 check on Windows:
+            # If the VPS publishes a 64-char SHA-256 that differs from the running LegendX.exe,
+            # ALWAYS update (never stuck on version-string mismatches!).
             r_ver = _parse_ver(remote_ver)
             l_ver = _parse_ver(CLIENT_VERSION)
-            if r_ver < l_ver:
-                return
             ver_newer = r_ver > l_ver
-            # Only compare binary SHA-256 on Windows (on macOS remote_sha is the .dmg archive hash)
             hash_differs = (
                 plat == 'windows'
-                and (r_ver == l_ver)
-                and bool(remote_sha)
+                and len(remote_sha) == 64
                 and bool(self._local_sha)
                 and (remote_sha != self._local_sha.lower())
             )
-            if not (ver_newer or hash_differs):
+            if not (hash_differs or ver_newer):
                 return
 
             self.status_message.emit(f'Downloading LegendX v{remote_ver} update in background…')
@@ -269,52 +281,46 @@ rm -f "$0"
         if sys.platform != 'win32':
             return False
 
-        parent_pid = str(os.environ.get('NUITKA_ONEFILE_PARENT') or '').strip()
-        if not parent_pid and getattr(sys, '_MEIPASS', None):
-            try:
-                ppid = os.getppid()
-                if ppid and ppid != pid:
-                    parent_pid = str(ppid)
-            except Exception:
-                pass
-        wait_parent_block = ''
-        if parent_pid.isdigit() and int(parent_pid) != pid:
-            wait_parent_block = f""":waitparent
-tasklist /FI "PID eq {parent_pid}" 2>NUL | find /I "{parent_pid}" >NUL
-if not errorlevel 1 (
-    timeout /t 1 /nobreak >NUL
-    goto waitparent
-)
-"""
-
-        bat_path = Path(tempfile.gettempdir()) / f'legendx_swap_{pid}.bat'
+        # Exact Booster-style atomic Windows swap:
+        # 1. Wait ONLY for our own PID to exit (never wait on explorer.exe parent!).
+        # 2. Rename running target -> target.old (works even if Windows holds a read lock).
+        # 3. Move staged .exe -> target (with automatic rollback from .old if move fails).
+        # 4. Relaunch target cleanly with cleared PyInstaller/Nuitka env vars.
+        old_path = str(target) + '.old'
+        bat_path = Path(tempfile.gettempdir()) / f'legendx_apply_update_{pid}.cmd'
         bat_script = f"""@echo off
 setlocal
 set _MEIPASS2=
 set NUITKA_ONEFILE_PARENT=
 set NUITKA_ONEFILE_BINARY=
+set /a w=0
 :waitloop
 tasklist /FI "PID eq {pid}" 2>NUL | find /I "{pid}" >NUL
-if not errorlevel 1 (
+if "%ERRORLEVEL%"=="0" (
+  set /a w+=1
+  if %w% LSS 30 (
     timeout /t 1 /nobreak >NUL
     goto waitloop
+  )
 )
-{wait_parent_block}timeout /t 1 /nobreak >NUL
+timeout /t 1 /nobreak >NUL
+if exist "{old_path}" del /f /q "{old_path}" >NUL 2>&1
 set /a tries=0
-:copyloop
-copy /Y "{staged}" "{target}" >NUL 2>&1
-if not errorlevel 1 (
-    del /F /Q "{staged}" >NUL 2>&1
-    goto launch
-)
+:swaploop
+move /y "{target}" "{old_path}" >NUL 2>&1
+move /y "{staged}" "{target}" >NUL 2>&1
+if exist "{target}" goto launch
 set /a tries+=1
-if %tries% LSS 20 (
-    timeout /t 1 /nobreak >NUL
-    goto copyloop
+if %tries% LSS 15 (
+  timeout /t 1 /nobreak >NUL
+  goto swaploop
+)
+if not exist "{target}" (
+  if exist "{old_path}" move /y "{old_path}" "{target}" >NUL 2>&1
 )
 :launch
 start "" "{target}"
-del /F /Q "%~f0" >NUL 2>&1
+del /f /q "%~f0" >NUL 2>&1
 """
         bat_path.write_text(bat_script, encoding='utf-8')
         creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)

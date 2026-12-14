@@ -118,7 +118,7 @@ class SessionWorker(QObject):
     log_message = pyqtSignal(str, str)
     backend_event = pyqtSignal(object)
     _wake = pyqtSignal()
-    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_events', 'run_stage_repeated', 'run_story'}
+    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_daily_spin', 'run_events', 'run_raid_auto', 'run_stage_repeated', 'run_story'}
     def __init__(self, farm_factory=None, parent=None):
         super().__init__(parent)
         self._farm_factory = farm_factory
@@ -623,6 +623,20 @@ class SessionWorker(QObject):
             return farm.accept_all_gifts()
         if action == 'run_boss_rush':
             return self._farm_result_with_diagnostics(self._require_method('run_boss_rush')(max_layers=max(1, min(1000, int(payload.get('max_layers', 100))))))
+        if action == 'run_raid_auto':
+            return self._farm_result_with_diagnostics(self._require_method('run_raid_auto')(
+                partner_save=payload.get('partner_save') or None,
+                max_battles=max(1, min(200, int(payload.get('max_battles', 20)))),
+                auto_exchange_cc=bool(payload.get('auto_exchange_cc', True)),
+            ))
+        if action == 'run_coop_auto':
+            return self._farm_result_with_diagnostics(self._require_method('run_coop_auto')(
+                partner_save=payload.get('partner_save') or None,
+                runs_per_stage=max(1, min(20, int(payload.get('runs_per_stage', 1)))),
+                auto_exchange_cc=bool(payload.get('auto_exchange_cc', True)),
+            ))
+        if action == 'run_daily_spin':
+            return self._farm_result_with_diagnostics(self._require_method('run_daily_spin_wheel')(max_spins=max(1, min(50, int(payload.get('max_spins', 10))))))
         if action == 'run_auto_missions':
             return self._farm_result_with_diagnostics(self._require_method('run_auto_missions')(max_battles=max(1, min(10000, int(payload.get('max_battles', 500))))))
         if action == 'automissions':
