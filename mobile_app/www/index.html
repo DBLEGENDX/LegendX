@@ -1524,6 +1524,21 @@ function submitBandaiLogin() {
 }
 
 function linkBandaiFor(name) {
+  if (state.game === 'dokkan') {
+    openSheet(`
+      <div style="font-size:18px;font-weight:900;margin-bottom:8px;">Desktop Required for Dokkan Linking</div>
+      <div class="sub" style="margin-bottom:14px;line-height:1.5;font-size:13px;">
+        Dokkan Battle account linking is available <b>only on Windows and macOS</b> using LegendX Desktop:
+        <br><br>
+        &bull; <b>Windows:</b> Uses <b>LDPlayer 14</b> automatically<br>
+        &bull; <b>macOS:</b> Uses <b>MuMu Player</b> automatically<br><br>
+        Tap <b>Save / Share File</b> below to send <b>${esc(name)}</b> to your PC or Mac, then click <b>Link loaded account</b> in LegendX Desktop!
+      </div>
+      <button class="btn" style="margin-bottom:8px;" onclick="closeSheet();exportSave('${esc(name)}')">Save / Share File to PC / Mac</button>
+      <button class="btn ghost" onclick="closeSheet()">OK</button>
+    `);
+    return;
+  }
   if (state.loadedSave !== name) loadSave(name);
   submitAction('link_bandai', {});
 }

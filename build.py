@@ -273,6 +273,8 @@ def build_client(use_nuitka: bool = True, version: str = CLIENT_VERSION, notes: 
             '--paths', str(ROOT),
             '--add-data', f'{ASSETS_SRC};assets/resources',
             '--hidden-import', 'cryptography.hazmat.primitives.ciphers.aead',
+            '--hidden-import', 'cryptography.hazmat.primitives.padding',
+            '--hidden-import', 'gui.dokkan_linker',
             '--exclude-module', 'engine_dbl',
             '--exclude-module', 'engine_dokkan',
             '--exclude-module', 'PyQt5',

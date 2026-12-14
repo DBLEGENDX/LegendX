@@ -288,6 +288,8 @@ exec "$VENV/bin/python" "$DIR/client/legendx_hub_client.py"
             '--collect-data', 'certifi',
             '--hidden-import', 'certifi',
             '--hidden-import', 'cryptography.hazmat.primitives.ciphers.aead',
+            '--hidden-import', 'cryptography.hazmat.primitives.padding',
+            '--hidden-import', 'gui.dokkan_linker',
             '--exclude-module', 'engine_dbl',
             '--exclude-module', 'engine_dokkan',
             '--exclude-module', 'PyQt5',

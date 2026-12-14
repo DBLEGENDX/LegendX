@@ -163,7 +163,7 @@ class MainWindow(QMainWindow):
         self.pages = {}
         for key, _icon_name, page_class, _label_key in self.PAGE_DEFINITIONS:
             page = page_class()
-            page.action_requested.connect(self.controller.submit)
+            page.action_requested.connect(self._on_page_action)
             page.setMaximumWidth(self.PAGE_MAX_WIDTH)
             self.pages[key] = page
             host = QWidget()
@@ -1277,6 +1277,60 @@ class MainWindow(QMainWindow):
                     source = item.text()
                     item.setData(role, source)
                 item.setText(tr_source(source, self.language))
+
+    def _on_page_action(self, action, payload=None):
+        """Route page actions; intercept Dokkan 'link_bandai' for headless LDPlayer 14 linking."""
+        data = dict(payload or {}) if isinstance(payload, dict) else {}
+        if action in ('load_account', 'create_fresh_account', 'save_current_account'):
+            sname = str(data.get('save_name') or '').strip()
+            if sname:
+                self._loaded_save_name = sname
+        if action == 'link_bandai':
+            try:
+                from . import local_saves as _ls_mod
+                if _ls_mod.get_active_game() == 'dokkan':
+                    self._start_dokkan_link(force_guide=bool(data.get('force_guide')))
+                    return None
+            except Exception as exc:
+                self._on_log_message('error', f'Dokkan link init failed: {exc}')
+                return None
+        self.controller.submit(action, payload)
+
+    def _start_dokkan_link(self, force_guide: bool = False):
+        import json as _json
+        from . import local_saves as _ls_mod
+        from .dokkan_linker import DokkanLinkManager
+
+        if getattr(self, '_dokkan_linker', None) is None:
+            self._dokkan_linker = DokkanLinkManager(self)
+            self._dokkan_linker.log_message.connect(self._on_log_message)
+            self._dokkan_linker.status_changed.connect(self.pages['accounts'].bandai_status.setText)
+
+        # Prefer the currently loaded save; fall back to the selected save in the Accounts list
+        save_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+        item = self.pages['accounts'].accounts.currentItem()
+        selected = str(item.data(Qt.ItemDataRole.UserRole) or '').strip() if item is not None else ''
+        if selected:
+            save_name = selected
+
+        saves_dir = _ls_mod.get_saves_dir('dokkan')
+        acc_path = (saves_dir / save_name / 'account.json') if save_name else None
+        if not acc_path or not acc_path.is_file():
+            QMessageBox.information(
+                self,
+                'Select a Dokkan Save',
+                f'Please select or load a Dokkan save from the Accounts list first.\n\n'
+                f'Saves folder: {saves_dir}',
+            )
+            return None
+
+        try:
+            save_data = _json.loads(acc_path.read_text(encoding='utf-8-sig'))
+        except Exception as exc:
+            QMessageBox.critical(self, 'Invalid Save', f'Could not read {acc_path.name}: {exc}')
+            return None
+
+        self._dokkan_linker.start_link(save_name, save_data, force_guide=force_guide)
 
     def _refresh_status_text(self):
         self.status_text.setText(tr(self._status_key, self.language))

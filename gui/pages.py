@@ -436,15 +436,16 @@ class AccountsPage(BasePage):
         fresh_form.addRow(create)
         actions.addWidget(fresh)
         bandai = QGroupBox('Bandai ID (Import or Link Your Own Account)')
+        self.bandai_box = bandai
         bandai_form = form_layout(bandai)
-        bandai_guide = QLabel(
+        self.bandai_guide = QLabel(
             '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
             '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
         )
-        bandai_guide.setObjectName('MutedLabel')
-        bandai_guide.setProperty('_i18n_skip', True)
-        bandai_guide.setWordWrap(True)
-        bandai_form.addRow(bandai_guide)
+        self.bandai_guide.setObjectName('MutedLabel')
+        self.bandai_guide.setProperty('_i18n_skip', True)
+        self.bandai_guide.setWordWrap(True)
+        bandai_form.addRow(self.bandai_guide)
         self.bandai_name = QLineEdit()
         self.bandai_name.setObjectName('BandaiSaveName')
         self.bandai_name.setPlaceholderText('New save name (e.g. mymain)')
@@ -453,12 +454,18 @@ class AccountsPage(BasePage):
         import_button = ActionButton('Import with Bandai ID', 'bandai', accent=True)
         import_button.clicked.connect(self._import_bandai)
         self._busy_sensitive.append(import_button)
-        link_button = self.bind_action(ActionButton('Link loaded account', 'link'), 'link_bandai')
+        self.link_button = self.bind_action(ActionButton('Link loaded account', 'link'), 'link_bandai')
+        self.dokkan_guide_button = ActionButton('LDPlayer 14 Setup Guide', 'info')
+        self.dokkan_guide_button.clicked.connect(
+            lambda: self.action_requested.emit('link_bandai', {'force_guide': True})
+        )
+        self.dokkan_guide_button.hide()
         bandai_form.addRow('Save name', self.bandai_name)
         bandai_form.addRow('Region', self.bandai_region)
         bandai_form.addRow('Platform', self.bandai_platform)
         bandai_form.addRow(import_button)
-        bandai_form.addRow(link_button)
+        bandai_form.addRow(self.link_button)
+        bandai_form.addRow(self.dokkan_guide_button)
         self.bandai_status = QLabel('')
         self.bandai_status.setProperty('_i18n_skip', True)
         self.bandai_status.setWordWrap(True)
@@ -551,6 +558,26 @@ class AccountsPage(BasePage):
             self.saves_dir_label.setText(f'Local folder: {_local_saves.get_saves_dir("dokkan" if is_dokkan else "dbl")}')
         except Exception:
             pass
+        if is_dokkan:
+            import sys as _sys
+            emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
+            self.bandai_box.setTitle(f'Link Account ({emu_label} — Android / iOS / JP)')
+            self.bandai_guide.setText(
+                '• Link: Select or load a Dokkan save on the left, then click Link loaded account.\n'
+                f'• LegendX clears old emulator data, injects your save headlessly into {emu_label}, '
+                'and launches Dokkan so you can link with Google or Bandai Namco ID.'
+            )
+            self.link_button.setText(f'Link loaded account ({emu_label})')
+            self.dokkan_guide_button.setText(f'{emu_label} Setup Guide')
+            self.dokkan_guide_button.show()
+        else:
+            self.bandai_box.setTitle('Bandai ID (Import or Link Your Own Account)')
+            self.bandai_guide.setText(
+                '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
+                '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
+            )
+            self.link_button.setText('Link loaded account')
+            self.dokkan_guide_button.hide()
 
     def _create_fresh(self):
         if self._busy:
