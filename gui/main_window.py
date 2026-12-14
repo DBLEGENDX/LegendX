@@ -729,7 +729,7 @@ class MainWindow(QMainWindow):
                 '4. If 2FA took >60s, the login token expired — click Import again to retry.\n\n'
                 'Tip (Android): You can also import directly with your ECD file in Accounts (no Bandai ID or 24h cooldown!).',
             ))
-        elif ('[coop_locked:' in low or ('cmdid=5632' in low and 'status=32764' in low)) and _can_show('coop_locked_32764'):
+        elif '[coop_locked:' in low and _can_show('coop_locked_32764'):
             m_acct = _re.search(r'\[coop_locked:([^\]]+)\]', str(message or ''), _re.IGNORECASE)
             locked_acct = (
                 m_acct.group(1).strip()

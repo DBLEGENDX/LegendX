@@ -293,6 +293,11 @@ rm -f "$0"
         bat_script = f"""@echo off
 setlocal EnableDelayedExpansion
 set _MEIPASS2=
+set _PYI_ARCHIVE_FILE=
+set _PYI_APPLICATION_HOME_DIR=
+set _PYI_PARENT_PROCESS_LEVEL=
+set _PYI_SPLASH_IPC=
+set _PYI_MOUNT_POINT=
 set NUITKA_ONEFILE_PARENT=
 set NUITKA_ONEFILE_BINARY=
 set /a w=0
@@ -330,9 +335,26 @@ start "" "{target}"
 del /f /q "%~f0" >NUL 2>&1
 """
         bat_path.write_text(bat_script, encoding='utf-8')
+        # Strip ALL PyInstaller 6.x (_PYI_*, _MEI*) & Nuitka env vars + _MEIPASS from PATH
+        # so the restarted one-file LegendX.exe extracts cleanly instead of looking in the deleted _MEI folder!
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.upper().startswith(('_PYI_', '_MEI', 'NUITKA_'))
+        }
+        meipass = getattr(sys, '_MEIPASS', '')
+        if meipass:
+            meipass_norm = os.path.normcase(os.path.normpath(meipass))
+            for pk in ('PATH', 'Path'):
+                if pk in clean_env:
+                    parts = [
+                        p for p in clean_env[pk].split(os.pathsep)
+                        if p and not os.path.normcase(os.path.normpath(p)).startswith(meipass_norm)
+                    ]
+                    clean_env[pk] = os.pathsep.join(parts)
         creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         subprocess.Popen(
             ['cmd.exe', '/c', str(bat_path)],
+            env=clean_env,
             creationflags=creationflags,
             close_fds=True,
         )
