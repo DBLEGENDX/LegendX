@@ -727,6 +727,16 @@ class MainWindow(QMainWindow):
                 '• Run Story Normal (Parts 1–2) first on this save until Co-Op is unlocked.\n'
                 '• Then run Raid Auto / Co-Op Auto with 2 unlocked accounts!',
             ))
+        elif ('requires at least 2 dbl saves' in low or 'no second dbl save found' in low) and _can_show('raid_need_2_saves'):
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self,
+                '2 DBL Saves Required for Raid / Co-Op Auto',
+                'Raid Auto and Co-Op Auto play together using 2 of your own DBL saves (Host + Partner).\n\n'
+                'How to fix:\n'
+                '1. Go to Accounts and create or import a second DBL save.\n'
+                '2. Make sure both saves have Story Part 1–2 cleared (so Co-Op/Raid is unlocked).\n'
+                '3. Click Raid Auto / Co-Op Auto again — LegendX will automatically pair your loaded save with your second save!',
+            ))
         elif ('status=903' in low or 'already done the login' in low) and _can_show('dbl_903', cooldown=45.0):
             QTimer.singleShot(0, lambda: QMessageBox.warning(
                 self,

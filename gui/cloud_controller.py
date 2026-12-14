@@ -457,8 +457,37 @@ class CloudController(QObject):
             except Exception as exc:
                 self.action_failed.emit('load_account', str(exc))
                 return
+            self._current_save_name = save_name
             data['save_name'] = save_name
             data['save_bundle'] = bundle
+        elif send_action in ('run_raid_auto', 'run_coop_auto'):
+            cur_name = str(getattr(self, '_current_save_name', '') or '').strip()
+            requested_partner = str(data.get('partner_save') or '').strip()
+            all_entries = local_saves.list_local_saves()
+            others = [
+                e for e in all_entries
+                if str(e.get('name') or '').strip()
+                and str(e.get('name') or '').strip().lower() != cur_name.lower()
+            ]
+            chosen_partner = requested_partner
+            if not chosen_partner and others:
+                # Prefer highest-CC / highest-rank partner save (most likely to have Co-Op/Raid unlocked!)
+                others.sort(key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0)), reverse=True)
+                chosen_partner = str(others[0].get('name') or '').strip()
+            if not chosen_partner:
+                self.action_failed.emit(
+                    send_action,
+                    'Raid / Co-Op Auto requires at least 2 DBL saves (Host + Partner). '
+                    'Please create or import a second save in Accounts first!',
+                )
+                return
+            try:
+                p_bundle = local_saves.pack_save_bundle(chosen_partner)
+            except Exception as exc:
+                self.action_failed.emit(send_action, f"Could not load partner save '{chosen_partner}': {exc}")
+                return
+            data['partner_save'] = chosen_partner
+            data['partner_save_bundle'] = p_bundle
         elif send_action == 'login_bandai':
             save_name = str(data.get('save_name') or '').strip()
             existing = {
