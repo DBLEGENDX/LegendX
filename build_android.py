@@ -867,7 +867,7 @@ public class MainActivity extends BridgeActivity {{
     private void openNativeChallengeDialog(String cid, String url, String kind) {{
         mainHandler.post(() -> {{
             final boolean isBandai = "bandai_oauth".equalsIgnoreCase(kind);
-            final boolean isDokkan = url.toLowerCase().contains("aktsk.com") || url.toLowerCase().contains("captcha_session_key=");
+            final boolean isDokkan = url.toLowerCase().contains("aktsk.com") || url.toLowerCase().contains("captcha_session_key=") || url.toLowerCase().contains("k-id.com");
             final AtomicBoolean resolved = new AtomicBoolean(false);
             final Dialog dlg = new Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen);
 
@@ -930,6 +930,20 @@ public class MainActivity extends BridgeActivity {{
                             return true;
                         }}
                     }}
+                    if (u.toLowerCase().contains("kid-agegate://")) {{
+                        String sid = "";
+                        try {{
+                            android.net.Uri parsed = android.net.Uri.parse(u);
+                            String s = parsed.getQueryParameter("sessionId");
+                            if (s == null || s.isEmpty()) s = parsed.getQueryParameter("session_id");
+                            if (s != null) sid = s.trim();
+                        }} catch (Exception ignored) {{}}
+                        if (resolved.compareAndSet(false, true)) {{
+                            mainHandler.post(finishWith);
+                            emitChallengeResult(cid, sid.isEmpty() ? "solved" : ("kid_session:" + sid), "");
+                        }}
+                        return true;
+                    }}
                     if (u.startsWith("unity:")) {{
                         if (resolved.compareAndSet(false, true)) {{
                             mainHandler.post(finishWith);
@@ -965,7 +979,7 @@ public class MainActivity extends BridgeActivity {{
                         wv.evaluateJavascript("(document.body && (document.body.innerText || document.body.textContent)) || ''", value -> {{
                             if (resolved.get()) return;
                             String low = value == null ? "" : value.toLowerCase();
-                            if ((low.contains("captcha_result") && low.contains("success")) || low.contains("verification completed")) {{
+                            if ((low.contains("captcha_result") && low.contains("success")) || low.contains("verification completed") || low.contains("you have been granted access") || low.contains("success! you can now use")) {{
                                 if (resolved.compareAndSet(false, true)) {{
                                     mainHandler.post(finishWith);
                                     emitChallengeResult(cid, "solved", "");

@@ -337,7 +337,11 @@ class LocalBrowserChallenge:
 
 def _is_dokkan_captcha_url(url: str) -> bool:
     low = str(url or '').lower()
-    return ('aktsk.com' in low) or ('captcha_session_key=' in low)
+    return (
+        ('aktsk.com' in low)
+        or ('captcha_session_key=' in low)
+        or ('k-id.com' in low)
+    )
 
 
 def _confirm_dokkan_captcha_popup() -> bool:
@@ -444,81 +448,242 @@ def complete_dokkan_captcha_auto(url: str, timeout: float = 300.0) -> str | None
         saw_page = False
         miss_count = 0
         done_html_js = json.dumps(DONE_PAGE.decode('utf-8'))
+        is_kid_flow = 'k-id.com' in str(url or '').lower()
 
-        while time.monotonic() < deadline:
-            try:
-                with urlopen(f'http://{debugger_addr}/json/list', timeout=1.5) as resp:
-                    targets = json.loads(resp.read().decode('utf-8', errors='replace'))
-                devtools_connected = True
-                miss_count = 0
-            except Exception:
-                if devtools_connected:
-                    miss_count += 1
-                    if miss_count >= 3 or (proc.poll() is not None and not _devtools_alive(debugger_addr)):
-                        return ''
-                elif time.monotonic() >= startup_deadline:
-                    return None
-                time.sleep(0.35)
-                continue
-
-            page_targets = [
-                t for t in (targets or [])
-                if _is_usable_login_target(t)
-            ]
-            if page_targets:
-                saw_page = True
-            elif saw_page and not _devtools_alive(debugger_addr):
+        def _extract_kid_sid_from_url(u: str) -> str:
+            if not u:
                 return ''
-            if not page_targets:
-                time.sleep(0.35)
-                continue
+            try:
+                q = parse_qs(urlparse(u).query)
+                for key in ('sessionId', 'session_id', 'k_id_session_id', 'sid'):
+                    vals = q.get(key)
+                    if vals and str(vals[0]).strip():
+                        return str(vals[0]).strip()
+            except Exception:
+                pass
+            m = re.search(r'(?:sessionId|session_id|k_id_session_id)=([A-Za-z0-9._-]{8,})', u)
+            return m.group(1) if m else ''
 
-            for t in page_targets:
-                t_url = str(t.get('url') or '').lower()
-                if ('aktsk.com' in t_url) or ('captcha' in t_url):
-                    ws = None
+        def _extract_kid_sid_from_body(body: str) -> str:
+            if not body:
+                return ''
+            m = re.search(r'"(?:sessionId|session_id|k_id_session_id)"\s*:\s*"([A-Za-z0-9._-]{8,})"', body)
+            return m.group(1) if m else ''
+
+        persistent_ws = None
+        persistent_target_id = ''
+        cdp_id = 10
+        kid_session_id = ''
+        kid_redirect_seen = False
+        kid_success_since = 0.0
+        pending_body_cmds: dict[int, str] = {}
+        last_eval_at = 0.0
+        last_list_at = 0.0
+
+        try:
+            while time.monotonic() < deadline:
+                now = time.monotonic()
+                if persistent_ws is None or (now - last_list_at) >= 1.2:
+                    last_list_at = now
                     try:
-                        ws = _RawWebSocket(t['webSocketDebuggerUrl'])
-                        ws.send_json({
-                            'id': 1,
-                            'method': 'Runtime.evaluate',
-                            'params': {'expression': 'document.body ? document.body.innerText : ""', 'returnByValue': True},
-                        })
-                        txt = ''
-                        for _ in range(8):
+                        with urlopen(f'http://{debugger_addr}/json/list', timeout=1.5) as resp:
+                            targets = json.loads(resp.read().decode('utf-8', errors='replace'))
+                        devtools_connected = True
+                        miss_count = 0
+                    except Exception:
+                        if devtools_connected:
+                            miss_count += 1
+                            if miss_count >= 3 or (proc.poll() is not None and not _devtools_alive(debugger_addr)):
+                                return ''
+                        elif now >= startup_deadline:
+                            return None
+                        time.sleep(0.35)
+                        continue
+
+                    page_targets = [
+                        t for t in (targets or [])
+                        if _is_usable_login_target(t)
+                    ]
+                    if page_targets:
+                        saw_page = True
+                    elif saw_page and not _devtools_alive(debugger_addr):
+                        return ''
+                    if not page_targets:
+                        time.sleep(0.35)
+                        continue
+
+                    # Pick matching Dokkan / k-ID target
+                    chosen = None
+                    for t in page_targets:
+                        t_url = str(t.get('url') or '').lower()
+                        if ('aktsk.com' in t_url) or ('captcha' in t_url) or ('k-id.com' in t_url) or ('kid-agegate' in t_url):
+                            chosen = t
+                            break
+                    if chosen is None and is_kid_flow:
+                        chosen = page_targets[0]
+                    if chosen is None:
+                        time.sleep(0.35)
+                        continue
+
+                    # Check target URL directly for kid callback
+                    sid_u = _extract_kid_sid_from_url(str(chosen.get('url') or ''))
+                    if sid_u:
+                        kid_session_id = sid_u
+                        if 'kid-agegate' in str(chosen.get('url') or '').lower():
+                            kid_redirect_seen = True
+
+                    tid = str(chosen.get('id') or '')
+                    if persistent_ws is None or tid != persistent_target_id:
+                        if persistent_ws is not None:
                             try:
-                                msg = ws.receive_json(poll_timeout=1.5)
-                            except socket.timeout:
-                                break
-                            if msg.get('id') == 1:
-                                txt = str(((msg.get('result') or {}).get('result') or {}).get('value') or '')
-                                break
-                        low_txt = txt.lower()
-                        if (
-                            ('"captcha_result"' in low_txt and '"success"' in low_txt)
-                            or ('verification completed' in low_txt)
-                        ):
-                            # Replace raw JSON with our clean Ceramic White "Verification Complete" card!
-                            ws.send_json({
-                                'id': 2,
+                                persistent_ws.close()
+                            except Exception:
+                                pass
+                            persistent_ws = None
+                        try:
+                            persistent_ws = _RawWebSocket(chosen['webSocketDebuggerUrl'], timeout=1.5)
+                            persistent_target_id = tid
+                            if is_kid_flow:
+                                cdp_id += 1
+                                persistent_ws.send_json({'id': cdp_id, 'method': 'Page.enable', 'params': {}})
+                                cdp_id += 1
+                                persistent_ws.send_json({'id': cdp_id, 'method': 'Network.enable', 'params': {}})
+                        except Exception:
+                            persistent_ws = None
+                            time.sleep(0.35)
+                            continue
+
+                # Periodically evaluate page text (every 0.45s)
+                eval_cmd_id = 0
+                if persistent_ws is not None and (now - last_eval_at) >= 0.45:
+                    last_eval_at = now
+                    cdp_id += 1
+                    eval_cmd_id = cdp_id
+                    try:
+                        persistent_ws.send_json({
+                            'id': eval_cmd_id,
+                            'method': 'Runtime.evaluate',
+                            'params': {
+                                'expression': 'document.body ? document.body.innerText : ""',
+                                'returnByValue': True,
+                            },
+                        })
+                    except Exception:
+                        try:
+                            persistent_ws.close()
+                        except Exception:
+                            pass
+                        persistent_ws = None
+                        continue
+
+                # Drain CDP events & command replies for up to ~0.35s
+                drain_until = time.monotonic() + 0.35
+                page_txt = ''
+                while persistent_ws is not None and time.monotonic() < drain_until:
+                    try:
+                        msg = persistent_ws.receive_json(poll_timeout=0.12)
+                    except socket.timeout:
+                        break
+                    except Exception:
+                        try:
+                            persistent_ws.close()
+                        except Exception:
+                            pass
+                        persistent_ws = None
+                        break
+                    if not isinstance(msg, dict):
+                        continue
+                    mid = msg.get('id')
+                    if mid and mid == eval_cmd_id:
+                        page_txt = str(((msg.get('result') or {}).get('result') or {}).get('value') or '')
+                        continue
+                    if mid and mid in pending_body_cmds:
+                        pending_body_cmds.pop(mid, None)
+                        body = str((msg.get('result') or {}).get('body') or '')
+                        sid_b = _extract_kid_sid_from_body(body)
+                        if sid_b:
+                            kid_session_id = sid_b
+                        continue
+
+                    method = str(msg.get('method') or '')
+                    params = msg.get('params') or {}
+                    if method in ('Page.frameRequestedNavigation', 'Page.navigatedWithinDocument'):
+                        nav_url = str(params.get('url') or '')
+                        sid_u = _extract_kid_sid_from_url(nav_url)
+                        if sid_u:
+                            kid_session_id = sid_u
+                        if 'kid-agegate' in nav_url.lower():
+                            kid_redirect_seen = True
+                    elif method == 'Network.requestWillBeSent':
+                        req_url = str((params.get('request') or {}).get('url') or '')
+                        redir_loc = str(((params.get('redirectResponse') or {}).get('headers') or {}).get('location') or '')
+                        for cand in (req_url, redir_loc):
+                            if not cand:
+                                continue
+                            sid_u = _extract_kid_sid_from_url(cand)
+                            if sid_u:
+                                kid_session_id = sid_u
+                            if 'kid-agegate' in cand.lower():
+                                kid_redirect_seen = True
+                    elif method == 'Network.responseReceived' and is_kid_flow:
+                        resp_obj = params.get('response') or {}
+                        r_url = str(resp_obj.get('url') or '').lower()
+                        mime = str(resp_obj.get('mimeType') or '').lower()
+                        req_id = str(params.get('requestId') or '')
+                        if req_id and ('k-id.com' in r_url) and ('json' in mime or 'api' in r_url):
+                            cdp_id += 1
+                            pending_body_cmds[cdp_id] = req_id
+                            try:
+                                persistent_ws.send_json({
+                                    'id': cdp_id,
+                                    'method': 'Network.getResponseBody',
+                                    'params': {'requestId': req_id},
+                                })
+                            except Exception:
+                                pending_body_cmds.pop(cdp_id, None)
+
+                low_txt = page_txt.lower()
+                text_done = (
+                    ('"captcha_result"' in low_txt and '"success"' in low_txt)
+                    or ('verification completed' in low_txt)
+                    or ('you have been granted access' in low_txt)
+                    or ('success! you can now use' in low_txt)
+                )
+                if is_kid_flow:
+                    if text_done and not kid_success_since:
+                        kid_success_since = time.monotonic()
+                    ready_to_finish = (
+                        (kid_session_id and (kid_redirect_seen or text_done))
+                        or (kid_success_since and (time.monotonic() - kid_success_since) >= 2.5)
+                    )
+                else:
+                    ready_to_finish = text_done
+
+                if ready_to_finish:
+                    if persistent_ws is not None:
+                        try:
+                            cdp_id += 1
+                            persistent_ws.send_json({
+                                'id': cdp_id,
                                 'method': 'Runtime.evaluate',
                                 'params': {
                                     'expression': f'document.open();document.write({done_html_js});document.close();',
                                 },
                             })
-                            try:
-                                ws.receive_json(poll_timeout=1.0)
-                            except Exception:
-                                pass
-                            solved = True
-                            return 'solved'
-                    except Exception:
-                        pass
-                    finally:
-                        if ws is not None:
-                            ws.close()
-            time.sleep(0.4)
-        return ''
+                            persistent_ws.receive_json(poll_timeout=0.8)
+                        except Exception:
+                            pass
+                    solved = True
+                    if is_kid_flow and kid_session_id:
+                        return f'kid_session:{kid_session_id}'
+                    return 'solved'
+            return ''
+        finally:
+            if persistent_ws is not None:
+                try:
+                    persistent_ws.close()
+                except Exception:
+                    pass
     finally:
         if solved:
             # Leave the Verification Complete card visible for 1.8s, then close cleanly in background
