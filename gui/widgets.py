@@ -139,6 +139,14 @@ class FarmMonitor(QFrame):
             'background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2563EB, stop:0.6 #6366F1, stop:1 #10B981); }'
         )
         root.addWidget(self.overall_progress)
+        self.zenkai_missing_box = QLabel('')
+        self.zenkai_missing_box.setWordWrap(True)
+        self.zenkai_missing_box.setStyleSheet(
+            'background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; '
+            'border-radius: 9px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;'
+        )
+        self.zenkai_missing_box.hide()
+        root.addWidget(self.zenkai_missing_box)
         content = QHBoxLayout()
         content.setSpacing(12)
         rewards = QGridLayout()
@@ -192,9 +200,30 @@ class FarmMonitor(QFrame):
         self.account_banner.setText(text)
         self.account_banner.setVisible(bool(text))
 
+    def set_zenkai_missing(self, summary='', lines=None):
+        text = str(summary or '').strip()
+        if not text:
+            self.zenkai_missing_box.hide()
+            return
+        self.zenkai_missing_box.setText(text)
+        if lines:
+            self.zenkai_missing_box.setToolTip('\n'.join(str(x) for x in lines))
+        if 'COMPLETE' in text.upper():
+            self.zenkai_missing_box.setStyleSheet(
+                'background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; '
+                'border-radius: 9px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;'
+            )
+        else:
+            self.zenkai_missing_box.setStyleSheet(
+                'background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; '
+                'border-radius: 9px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;'
+            )
+        self.zenkai_missing_box.show()
+
     def begin_session(self, label='Farm'):
         self._running = True
         self._cleared = 0
+        self.zenkai_missing_box.hide()
         self._drops.clear()
         self._artwork_index.clear()
         self._elapsed.invalidate()

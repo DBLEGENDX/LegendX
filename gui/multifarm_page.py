@@ -201,10 +201,11 @@ class MultiFarmPage(BasePage):
             if item is not None:
                 checked_before[save_name] = item.checkState() == Qt.CheckState.Checked
 
-        # Preserve status cells for currently running/queued accounts.
+        # Preserve status cells for currently running/queued/single-farm accounts.
+        single_active = getattr(self, '_single_active_saves', None) or set()
         preserved = {}
         for save_name, row in self._row_by_save.items():
-            if save_name in self._workers or any(q[0] == save_name for q in self._queue):
+            if save_name in self._workers or save_name in single_active or any(q[0] == save_name for q in self._queue):
                 preserved[save_name] = [
                     self.table.item(row, col).text() if self.table.item(row, col) else ''
                     for col in range(3, 8)
@@ -241,16 +242,55 @@ class MultiFarmPage(BasePage):
 
             saved_cells = preserved.get(save_name)
             if saved_cells:
-                for offset, text in enumerate(saved_cells):
+                self._set_status_cell(row, 'running', saved_cells[0])
+                for offset, text in enumerate(saved_cells[1:], start=1):
                     self.table.setItem(row, 3 + offset, QTableWidgetItem(text))
             else:
                 self._set_status_cell(row, 'idle', 'Idle')
                 self.table.setItem(row, 4, QTableWidgetItem('—'))
                 self.table.setItem(row, 5, QTableWidgetItem('0'))
-                self.table.setItem(row, 6, QTableWidgetItem('—'))
+                cc_saved = int(entry.get('cc') or 0)
+                cc_txt = format(cc_saved, ',').replace(',', ' ') if cc_saved > 0 else '—'
+                self.table.setItem(row, 6, QTableWidgetItem(cc_txt))
                 self.table.setItem(row, 7, QTableWidgetItem('Ready'))
 
         self._update_summary()
+
+    def set_single_farm_status(self, save_name, state='running', status_text='Farming', stage=None, cleared=None, cc=None, activity=None):
+        """Mirror Single Farm & active Co-Op/Raid Partner status live in 'Accounts & live status'."""
+        sname = str(save_name or '').strip()
+        if not sname:
+            return None
+        row = self._row_by_save.get(sname)
+        if row is None:
+            for k, r in self._row_by_save.items():
+                if k.lower() == sname.lower():
+                    sname = k
+                    row = r
+                    break
+        if row is None:
+            return None
+        active_set = getattr(self, '_single_active_saves', None)
+        if active_set is None:
+            active_set = set()
+            self._single_active_saves = active_set
+        if state in ('running', 'queued', 'stopping'):
+            active_set.add(sname)
+        else:
+            active_set.discard(sname)
+        self._set_status_cell(row, state, status_text)
+        if stage is not None:
+            self._set_cell(row, 4, str(stage))
+        if cleared is not None:
+            self._set_cell(row, 5, str(cleared))
+        if cc is not None and int(cc) > 0:
+            self._set_cell(row, 6, format(int(cc), ',').replace(',', ' '))
+        if activity is not None:
+            self._set_cell(row, 7, str(activity))
+        self._update_summary()
+
+    def clear_single_farm_status(self, save_name, activity='Ready'):
+        self.set_single_farm_status(save_name, state='idle', status_text='Idle', stage='—', activity=activity)
 
     def stop_all(self):
         if self._cloud_controller is not None:
@@ -617,10 +657,16 @@ class MultiFarmPage(BasePage):
     def _update_summary(self):
         running = len(self._workers)
         queued = len(self._queue)
+        single_active = sorted(getattr(self, '_single_active_saves', set()) or set())
         self.stop_all_btn.setEnabled(running > 0 or queued > 0)
         if running or queued:
             self.summary_label.setText(
                 f'Active workers: {running}  •  Queued: {queued}  •  Total accounts: {len(self._accounts)}'
+            )
+        elif single_active:
+            mode_tag = ' (Co-Op/Raid)' if len(single_active) >= 2 else ''
+            self.summary_label.setText(
+                f'Active now{mode_tag}: {", ".join(single_active)}  •  Total accounts: {len(self._accounts)}'
             )
         else:
             self.summary_label.setText(

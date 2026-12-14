@@ -705,13 +705,34 @@ class MainWindow(QMainWindow):
             return True
 
         import re as _re
-        m_partner = _re.search(r'partner account "([^"]+)" connected', str(message or ''), _re.IGNORECASE)
+        msg_str = str(message or '')
+        m_partner = _re.search(r'partner account "([^"]+)" connected', msg_str, _re.IGNORECASE)
         if m_partner:
             p_name = m_partner.group(1).strip()
             h_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            self._active_coop_partner = p_name
             p_cc = int(getattr(self.controller, '_last_partner_cc', 0) or 0) if str(getattr(self.controller, '_last_partner_save', '') or '').strip().lower() == p_name.lower() else 0
             try:
                 self.pages['farm'].set_active_accounts(h_name, p_name, p_cc)
+                mf = self.pages.get('multifarm')
+                if mf is not None and hasattr(mf, 'set_single_farm_status'):
+                    if h_name:
+                        mf.set_single_farm_status(h_name, state='running', status_text=f'Co-Op (+ {p_name})', activity=f'Running Co-Op/Raid with partner "{p_name}"')
+                    mf.set_single_farm_status(p_name, state='running', status_text='Co-Op Partner', stage='Co-Op/Raid', cc=(p_cc or None), activity=f'Paired with "{h_name or "host"}"')
+            except Exception:
+                pass
+        m_logout = _re.search(r'partner account "([^"]+)" logged out', msg_str, _re.IGNORECASE)
+        if m_logout:
+            p_name = m_logout.group(1).strip()
+            h_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            self._active_coop_partner = ''
+            try:
+                self.pages['farm'].set_active_accounts(h_name, '', 0)
+                mf = self.pages.get('multifarm')
+                if mf is not None and hasattr(mf, 'clear_single_farm_status'):
+                    mf.clear_single_farm_status(p_name, activity='Logged out after Co-Op/Raid')
+                    if h_name and self._busy:
+                        mf.set_single_farm_status(h_name, state='running', status_text='Farming', activity='Continuing solo farm…')
             except Exception:
                 pass
 
@@ -892,6 +913,14 @@ class MainWindow(QMainWindow):
                 try:
                     from . import local_saves as _ls_stats
                     _ls_stats.update_local_save_stats(save_key, cc=cc, rank=rank)
+                    mf = self.pages.get('multifarm')
+                    if mf is not None and hasattr(mf, 'set_single_farm_status'):
+                        if self._busy:
+                            p_act = str(getattr(self, '_active_coop_partner', '') or '').strip()
+                            st_lbl = f'Co-Op (+ {p_act})' if p_act else 'Farming'
+                            mf.set_single_farm_status(save_key, state='running', status_text=st_lbl, cc=cc)
+                        else:
+                            mf.set_single_farm_status(save_key, state='idle', status_text='Loaded', cc=cc)
                 except Exception:
                     pass
         else:
@@ -969,12 +998,13 @@ class MainWindow(QMainWindow):
             self._status_key = 'status.farming'
             self._refresh_status_text()
             host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
-            partner_name = ''
-            partner_cc = 0
-            if action in ('run_raid_auto', 'run_coop_auto', 'run_all_farm'):
-                partner_name = str(getattr(self.controller, '_last_partner_save', '') or '').strip()
-                partner_cc = int(getattr(self.controller, '_last_partner_cc', 0) or 0)
-            self.pages['farm'].begin_tracking(action, account_name=host_name, partner_name=partner_name, partner_cc=partner_cc)
+            self._active_coop_partner = ''
+            self._single_cleared_count = 0
+            # Show ONLY the solo farming account initially; partner appears live ONLY while Co-Op/Raid connects!
+            self.pages['farm'].begin_tracking(action, account_name=host_name, partner_name='', partner_cc=0)
+            mf = self.pages.get('multifarm')
+            if mf is not None and hasattr(mf, 'set_single_farm_status') and host_name:
+                mf.set_single_farm_status(host_name, state='running', status_text='Farming', stage='Starting…', cleared=0, activity=f'Running {action}')
             return None
 
     def _set_connected(self, connected):
@@ -992,6 +1022,15 @@ class MainWindow(QMainWindow):
     def _on_action_finished(self, action, result):
         if action in self.FARM_ACTIONS:
             self.pages['farm'].finish_tracking(result, failed=self._farm_result_failed(result))
+            host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            mf = self.pages.get('multifarm')
+            if mf is not None and hasattr(mf, 'clear_single_farm_status'):
+                if host_name:
+                    mf.clear_single_farm_status(host_name, activity='Finished')
+                p_old = str(getattr(self, '_active_coop_partner', '') or '').strip()
+                if p_old:
+                    mf.clear_single_farm_status(p_old, activity='Logged out after Co-Op/Raid')
+            self._active_coop_partner = ''
         if action == 'list_accounts':
             self.pages['accounts'].set_accounts(result)
             self.pages['multifarm'].set_accounts(result)
@@ -1138,6 +1177,15 @@ class MainWindow(QMainWindow):
         if action in self.FARM_ACTIONS:
             self._summary_refresh_requested = False
             self.pages['farm'].finish_tracking({'error': str((message or ''))}, failed=True)
+            host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            mf = self.pages.get('multifarm')
+            if mf is not None and hasattr(mf, 'clear_single_farm_status'):
+                if host_name:
+                    mf.clear_single_farm_status(host_name, activity='Stopped / Error')
+                p_old = str(getattr(self, '_active_coop_partner', '') or '').strip()
+                if p_old:
+                    mf.clear_single_farm_status(p_old, activity='Logged out')
+            self._active_coop_partner = ''
         err_text = str(message or '')
         user_account_actions = self.FARM_ACTIONS | {
             'accept_all_gifts', 'accept_all_missions', 'auto_build_team',
@@ -1302,8 +1350,37 @@ class MainWindow(QMainWindow):
                 self._set_connected(bool(summary.get('loaded', True)))
                 if event_type in frozenset({'account_created', 'account_loaded'}):
                     self._account_hydrated_during_load = bool(summary.get('loaded'))
+        elif event_type == 'zenkai_missing':
+            z_sum = str(event.get('summary') or '').strip()
+            z_lines = event.get('lines') or []
+            try:
+                if hasattr(self.pages['farm'].monitor, 'set_zenkai_missing'):
+                    self.pages['farm'].monitor.set_zenkai_missing(z_sum, z_lines)
+                host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+                mf = self.pages.get('multifarm')
+                if mf is not None and hasattr(mf, 'set_single_farm_status') and host_name and z_sum:
+                    p_act = str(getattr(self, '_active_coop_partner', '') or '').strip()
+                    st_lbl = f'Co-Op (+ {p_act})' if p_act else 'Farming'
+                    mf.set_single_farm_status(host_name, state='running' if self._busy else 'idle', status_text=st_lbl if self._busy else 'Idle', activity=z_sum)
+            except Exception:
+                pass
         if event_type in frozenset({'farm_error', 'farm_finished', 'farm_stopped', 'overall_progress', 'progress', 'repeat_finished', 'stage_cleared', 'stage_failed', 'stage_progress', 'stage_started', 'stop_requested'}):
             self.pages['farm'].handle_farm_event(event)
+            host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            mf = self.pages.get('multifarm')
+            if mf is not None and hasattr(mf, 'set_single_farm_status') and host_name and self._busy:
+                p_act = str(getattr(self, '_active_coop_partner', '') or '').strip()
+                st_lbl = f'Co-Op (+ {p_act})' if p_act else 'Farming'
+                if event_type == 'stage_started':
+                    sid = event.get('stage_id')
+                    mf.set_single_farm_status(host_name, state='running', status_text=st_lbl, stage=f'#{sid}' if sid else 'Active', activity=str(event.get('stage_name') or event.get('difficulty') or 'Farming…'))
+                elif event_type == 'stage_cleared':
+                    self._single_cleared_count = int(getattr(self, '_single_cleared_count', 0) or 0) + 1
+                    mf.set_single_farm_status(host_name, state='running', status_text=st_lbl, cleared=self._single_cleared_count)
+                elif event_type == 'overall_progress':
+                    phase = str(event.get('phase') or '').strip()
+                    if phase:
+                        mf.set_single_farm_status(host_name, state='running', status_text=st_lbl, activity=phase)
         message = event.get('message')
         if message:
             level = event.get('level')
