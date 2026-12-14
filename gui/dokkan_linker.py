@@ -1076,8 +1076,9 @@ class DokkanImportDialog(QDialog):
             '<b>Japan (Dokkan JP):</b><br>'
             f'1. First turn <b>OFF Root</b> in {emu_label}, restart it, open <b>Dokkan JP</b>, and sign in via <b>Data Transfer</b>.<br>'
             f'2. Close Dokkan JP, turn <b>ON Root</b> in {emu_label}, restart it, then click <b>Import Now</b> below.<br><br>'
-            '<span style="color:#B45309;"><b>Note:</b> Android &rarr; emulator keeps 100% of Dragon Stones. '
-            'iPhone &rarr; Android emulator resets Dragon Stones on transfer.</span>'
+            '<span style="color:#B45309;"><b>Important:</b> Only one device can hold a Dokkan account at a time. '
+            f'Make sure the account is currently active inside {emu_label} (not already transferred to a phone). '
+            'Android &rarr; emulator keeps 100% of Dragon Stones; iPhone &rarr; Android emulator resets Dragon Stones on transfer.</span>'
             '</div>'
         )
         steps_lbl = QLabel(steps_html, self)

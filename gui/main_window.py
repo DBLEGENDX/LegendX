@@ -1037,7 +1037,23 @@ class MainWindow(QMainWindow):
             if action in user_account_actions:
                 QTimer.singleShot(0, self._prompt_choose_account)
             return None
+        if 'client_transferred' in err_text.lower():
+            QTimer.singleShot(0, self._prompt_dokkan_transferred)
         self._on_log_message('error', '{}: {}'.format(action, (message or 'no details')))
+
+    def _prompt_dokkan_transferred(self):
+        import sys as _sys
+        emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
+        QMessageBox.warning(
+            self,
+            'Account Already Transferred',
+            'This Dokkan account was already transferred to another phone/device.\n\n'
+            'In Dokkan Battle, only ONE device can hold an account at a time.\n\n'
+            'To use it in LegendX again:\n'
+            f'1. Open Dokkan Battle inside {emu_label}.\n'
+            '2. Tap Data Transfer -> Google / Bandai Namco ID so the emulator becomes the active device and loads the home screen.\n'
+            f'3. Click "Import from {emu_label}" in LegendX to pull the fresh active session.',
+        )
 
     def _prompt_choose_account(self):
         if getattr(self, '_no_account_popup_open', False) or not self.isVisible():
