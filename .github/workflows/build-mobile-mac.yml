@@ -80,7 +80,7 @@ jobs:
             releases/android/android-latest.json
 
   ios-ipa:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -119,7 +119,7 @@ jobs:
             releases/ios/ios-latest.json
 
   macos-app:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
