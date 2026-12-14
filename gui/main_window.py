@@ -727,6 +727,17 @@ class MainWindow(QMainWindow):
                 '• Run Story Normal (Parts 1–2) first on this save until Co-Op is unlocked.\n'
                 '• Then run Raid Auto / Co-Op Auto with 2 unlocked accounts!',
             ))
+        elif '[raid_partner_needed]' in low and _can_show('raid_partner_needed', cooldown=60.0):
+            QTimer.singleShot(0, lambda: QMessageBox.information(
+                self,
+                'Bonus +1,500–2,000 CC Tip — Create a 2nd Save for Raid Auto!',
+                'Your account just cleared Story Parts 1–3 and is STILL under DBL\'s 20,000 CC Exchange Shop cap!\n\n'
+                'To get MAXIMUM Chrono Crystals (57k+ CC) from Shared-Boss Raid & Co-Op Medal Shops before going over 20,000 CC:\n'
+                '1. Click STOP on this account right now.\n'
+                '2. Go to Accounts and create (or import) a 2nd DBL save.\n'
+                '3. Farm the 2nd save through Story Part 3 — once both saves are unlocked, LegendX will automatically pair them to run Raid & Co-Op together and exchange all Raid Medals for extra CC!\n\n'
+                '(If you prefer to keep farming solo, just click OK and Full Farm will continue normally.)',
+            ))
         elif ('requires at least 2 dbl saves' in low or 'no second dbl save found' in low) and _can_show('raid_need_2_saves'):
             QTimer.singleShot(0, lambda: QMessageBox.warning(
                 self,

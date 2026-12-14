@@ -488,6 +488,24 @@ class CloudController(QObject):
                 return
             data['partner_save'] = chosen_partner
             data['partner_save_bundle'] = p_bundle
+        elif send_action == 'run_all_farm' and self.game == 'dbl':
+            # Silently attach highest-CC second DBL save (if user has 2+ saves) so
+            # sub-20k Full Farm can automatically run Early Raid & Co-Op after Story Part 3!
+            cur_name = str(getattr(self, '_current_save_name', '') or '').strip()
+            all_entries = local_saves.list_local_saves()
+            others = [
+                e for e in all_entries
+                if str(e.get('name') or '').strip()
+                and str(e.get('name') or '').strip().lower() != cur_name.lower()
+            ]
+            if others:
+                others.sort(key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0)), reverse=True)
+                chosen_partner = str(others[0].get('name') or '').strip()
+                try:
+                    data['partner_save'] = chosen_partner
+                    data['partner_save_bundle'] = local_saves.pack_save_bundle(chosen_partner)
+                except Exception:
+                    pass
         elif send_action == 'login_bandai':
             save_name = str(data.get('save_name') or '').strip()
             existing = {
