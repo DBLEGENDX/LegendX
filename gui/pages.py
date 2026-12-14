@@ -686,7 +686,6 @@ class FarmPage(BasePage):
         auto_missions = self.bind_action(tile(ActionButton('Farm remaining missions', 'mission')), 'run_auto_missions')
         raid_auto = self.bind_action(tile(ActionButton('Raid Auto (2-Acc + CC)', 'event')), 'run_raid_auto')
         coop_auto = self.bind_action(tile(ActionButton('Co-Op Auto (2-Acc + CC)', 'event')), 'run_coop_auto')
-        daily_spin = self.bind_action(tile(ActionButton('Daily Spin Wheel (0 CC)', 'farm')), 'run_daily_spin')
         # Primary action on its own row, then pairs: normal | hard.
         modes.addWidget(farm_all, 0, 0, 1, 2)
         modes.addWidget(story_normal, 1, 0)
@@ -697,7 +696,6 @@ class FarmPage(BasePage):
         modes.addWidget(auto_missions, 3, 1)
         modes.addWidget(raid_auto, 4, 0)
         modes.addWidget(coop_auto, 4, 1)
-        modes.addWidget(daily_spin, 5, 0, 1, 2)
         modes.setColumnStretch(0, 1)
         modes.setColumnStretch(1, 1)
         controls_root.addWidget(modes_card)

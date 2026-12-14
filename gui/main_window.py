@@ -767,7 +767,13 @@ class MainWindow(QMainWindow):
                 '2. Make sure both saves have Story Part 1–2 cleared (so Co-Op/Raid is unlocked).\n'
                 '3. Click Raid Auto / Co-Op Auto again — LegendX will automatically pair your loaded save with your second save!',
             ))
-        elif ('status=903' in low or 'already done the login' in low) and _can_show('dbl_903', cooldown=45.0):
+        elif (
+            ('status=903' in low or 'already done the login' in low)
+            and 'retrying' not in low
+            and 'reconnect ' not in low
+            and '[rpc]' not in low
+            and _can_show('dbl_903', cooldown=60.0)
+        ):
             QTimer.singleShot(0, lambda: QMessageBox.warning(
                 self,
                 'Account Already Logged In (Error 903)',
