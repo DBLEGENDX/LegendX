@@ -1837,7 +1837,7 @@ class SettingsPage(BasePage):
         self.time.setRange(2, 600)
         self.time.setSuffix(' s')
         self.time.setMinimumWidth(110)
-        self.options = {'fastfarm': QCheckBox('Safe fast farming'), 'stamina': QCheckBox('Automatic stamina refill'), 'item': QCheckBox("Use energy items"), 'cc': QCheckBox("Allow Chrono Crystals for energy"), 'autosave': QCheckBox('Automatic save'), 'autoteam': QCheckBox('Automatic team'), 'autoteam_build': QCheckBox("Automatically rebuild team"), 'full_challenge': QCheckBox('Full challenges (direct mode)'), 'daily_checkin': QCheckBox('Daily synchronization')}
+        self.options = {'fastfarm': QCheckBox('Safe fast farming'), 'stamina': QCheckBox('Automatic stamina refill'), 'item': QCheckBox("Use energy items"), 'autosave': QCheckBox('Automatic save'), 'autoteam': QCheckBox('Automatic team'), 'autoteam_build': QCheckBox("Automatically rebuild team"), 'full_challenge': QCheckBox('Full challenges (direct mode)'), 'daily_checkin': QCheckBox('Daily synchronization')}
         duration = row_layout()
         duration.addWidget(QLabel('Simulated duration'))
         duration.addWidget(self.time)
@@ -1864,6 +1864,7 @@ class SettingsPage(BasePage):
 
     def _payload(self):
         settings = {key: widget.isChecked() for key, widget in self.options.items()}
+        settings['cc'] = False
         settings['time'] = str(self.time.value())
         return {'settings': settings}
 
