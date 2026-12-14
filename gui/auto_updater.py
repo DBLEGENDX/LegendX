@@ -281,49 +281,56 @@ rm -f "$0"
         if sys.platform != 'win32':
             return False
 
-        # Exact Booster-style atomic Windows swap:
-        # 1. Wait ONLY for our own PID to exit (never wait on explorer.exe parent!).
-        # 2. Rename running target -> target.old (works even if Windows holds a read lock).
-        # 3. Move staged .exe -> target (with automatic rollback from .old if move fails).
-        # 4. Relaunch target cleanly with cleared PyInstaller/Nuitka env vars.
+        # Bulletproof atomic Windows swap:
+        # - Uses `ping -n 2 127.0.0.1 >NUL` instead of `timeout /t 1` (timeout exits in 0.001s
+        #   under DETACHED_PROCESS / redirected stdin!).
+        # - Step 1: Wait until our PID exits.
+        # - Step 2: Rename running target -> target.old (retry until target is gone).
+        # - Step 3: Move (or cross-drive copy) staged -> target, rollback .old on failure.
+        # - Step 4: Launch the new LegendX.exe cleanly.
         old_path = str(target) + '.old'
         bat_path = Path(tempfile.gettempdir()) / f'legendx_apply_update_{pid}.cmd'
         bat_script = f"""@echo off
-setlocal
+setlocal EnableDelayedExpansion
 set _MEIPASS2=
 set NUITKA_ONEFILE_PARENT=
 set NUITKA_ONEFILE_BINARY=
 set /a w=0
 :waitloop
 tasklist /FI "PID eq {pid}" 2>NUL | find /I "{pid}" >NUL
-if "%ERRORLEVEL%"=="0" (
+if !ERRORLEVEL!==0 (
   set /a w+=1
-  if %w% LSS 30 (
-    timeout /t 1 /nobreak >NUL
+  if !w! LSS 30 (
+    ping -n 2 127.0.0.1 >NUL
     goto waitloop
   )
 )
-timeout /t 1 /nobreak >NUL
+ping -n 2 127.0.0.1 >NUL
 if exist "{old_path}" del /f /q "{old_path}" >NUL 2>&1
 set /a tries=0
-:swaploop
+:moveloop
 move /y "{target}" "{old_path}" >NUL 2>&1
-move /y "{staged}" "{target}" >NUL 2>&1
-if exist "{target}" goto launch
+if not exist "{target}" goto copynew
 set /a tries+=1
-if %tries% LSS 15 (
-  timeout /t 1 /nobreak >NUL
-  goto swaploop
+if !tries! LSS 20 (
+  ping -n 2 127.0.0.1 >NUL
+  goto moveloop
+)
+:copynew
+move /y "{staged}" "{target}" >NUL 2>&1
+if not exist "{target}" (
+  copy /y "{staged}" "{target}" >NUL 2>&1
+  if exist "{target}" del /f /q "{staged}" >NUL 2>&1
 )
 if not exist "{target}" (
   if exist "{old_path}" move /y "{old_path}" "{target}" >NUL 2>&1
 )
-:launch
+ping -n 2 127.0.0.1 >NUL
 start "" "{target}"
 del /f /q "%~f0" >NUL 2>&1
 """
         bat_path.write_text(bat_script, encoding='utf-8')
-        creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)
+        creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         subprocess.Popen(
             ['cmd.exe', '/c', str(bat_path)],
             creationflags=creationflags,
