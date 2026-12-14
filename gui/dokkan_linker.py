@@ -25,10 +25,13 @@ import uuid
 from PyQt6.QtCore import QObject, QSettings, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -458,7 +461,7 @@ class HeadlessAdbDevice:
             return f'{parts[2]}:{parts[3]}'
         raise RuntimeError(f'Could not determine owner of {data_dir}.')
 
-    def extract_aes_key_from_apk(self, pkg: str) -> str:
+    def extract_aes_key_from_apk(self, pkg: str, verify_device_b64: str = '') -> str:
         r = self.shell(f'pm path {pkg}', timeout=10)
         apk_dir = None
         for line in r.stdout.splitlines():
@@ -493,18 +496,36 @@ class HeadlessAdbDevice:
             idx = data.find(b'\x0cdevice\x00\x00\x00')
             if idx == -1:
                 raise RuntimeError('Could not locate encryption key table in Dokkan library.')
+
+            # Detect libc++ SSO stride: 24 bytes (64-bit) vs 12 bytes (32-bit)
+            stride = 24 if data[idx + 24 : idx + 35] == b'\x14identifier' else 12
+            start = idx + stride * 2
             parts = []
             for i in range(11):
-                blk = data[idx + 0x30 + i * 24 : idx + 0x30 + (i + 1) * 24]
+                blk = data[start + i * stride : start + (i + 1) * stride]
                 ln = blk[0] >> 1
-                if (blk[0] & 1) != 0 or not (1 <= ln <= 22):
+                if (blk[0] & 1) != 0 or not (1 <= ln <= stride - 2):
                     raise RuntimeError('Unexpected key format in Dokkan library.')
                 parts.append(blk[1 : 1 + ln].decode('latin1'))
-            order = [3, 2, 1, 0, 7, 6, 5, 4, 10, 9, 8]
-            key = ''.join(parts[i] for i in order)
-            if len(key) != 32:
-                raise RuntimeError(f'Extracted key length mismatch ({len(key)}).')
-            return key
+
+            orders = [
+                [3, 2, 1, 0, 7, 6, 5, 4, 10, 9, 8],
+                list(range(11)),
+                list(reversed(range(11))),
+            ]
+            candidates = [''.join(parts[i] for i in o) for o in orders]
+            candidates = [k for k in candidates if len(k) == 32]
+            if not candidates:
+                raise RuntimeError('Extracted key length mismatch.')
+
+            if verify_device_b64:
+                for cand_key in candidates:
+                    try:
+                        if UUID_RE.match(_aes_decrypt_b64(verify_device_b64, cand_key)):
+                            return cand_key
+                    except Exception:
+                        continue
+            return candidates[0]
 
 
 # ---------------------------------------------------------------------------
@@ -641,7 +662,7 @@ class DokkanLinkWorker(QObject):
 
         if not key:
             self.progress.emit('info', f'Extracting live AES key from {pkg}...')
-            key = dev.extract_aes_key_from_apk(pkg)
+            key = dev.extract_aes_key_from_apk(pkg, verify_device_b64=existing_dev)
 
         unique_id = str(self.save_data.get('unique_id') or '').strip()
         dev_uuid = unique_id.split(':')[0].strip() if unique_id else str(uuid.uuid4())
@@ -844,13 +865,272 @@ class DokkanLinkSetupDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------
+# Headless Import Worker (Emulator -> LegendX account.json, Global & JP)
+# ---------------------------------------------------------------------------
+class DokkanImportWorker(QObject):
+    """Pulls & decrypts Dokkan identifier + device from emulator into Documents\\LegendX\\DBD\\<save>."""
+
+    progress = pyqtSignal(str, str)
+    finished = pyqtSignal(dict)
+
+    def __init__(self, save_name: str, region: str, saves_dir: Path, custom_adb: str = ''):
+        super().__init__()
+        self.save_name = save_name
+        self.region = 'jp' if str(region or 'gb').strip().lower() == 'jp' else 'gb'
+        self.saves_dir = Path(saves_dir)
+        self.custom_adb = str(custom_adb or '').strip()
+
+    def run(self):
+        try:
+            self._execute()
+        except Exception as exc:
+            self.finished.emit({'ok': False, 'code': 'error', 'message': str(exc)})
+
+    def _execute(self):
+        pkg = PACKAGES[self.region]
+        emu_hint = 'MuMu Player' if IS_MACOS else 'LDPlayer 14 / Android emulator'
+        self.progress.emit('info', f'Searching for {emu_hint}...')
+
+        settings = QSettings('LegendX', 'LegendX')
+        saved_adb = self.custom_adb or str(settings.value('dokkan/emulator_adb_path', '') or '')
+
+        adb_path = None
+        devices = []
+        if self.custom_adb:
+            adb_path = resolve_adb_from_path(self.custom_adb)
+            if adb_path:
+                devices = list_devices(adb_path) or connect_common_ports(adb_path)
+        else:
+            candidates = find_adb_candidates(saved_adb)
+            for cand in candidates:
+                devs = list_devices(cand)
+                if devs:
+                    adb_path = cand
+                    devices = devs
+                    break
+            if not adb_path and candidates:
+                adb_path = candidates[0]
+                devices = connect_common_ports(adb_path)
+
+        if not adb_path:
+            self.finished.emit({'ok': False, 'code': 'no_emulator', 'message': 'No emulator found.'})
+            return
+
+        settings.setValue('dokkan/emulator_adb_path', adb_path)
+        settings.sync()
+        emu_name = detect_emulator_name(adb_path)
+
+        if not devices:
+            self.finished.emit({
+                'ok': False,
+                'code': 'no_adb',
+                'emulator': emu_name,
+                'guide': EMULATOR_GUIDES.get(emu_name, EMULATOR_GUIDES['Android Emulator / Device'])['adb'],
+            })
+            return
+
+        serial = devices[0]
+        dev = HeadlessAdbDevice(adb_path, serial)
+        self.progress.emit('info', f'Connected to {emu_name} ({serial}). Checking root...')
+
+        if not dev.check_root():
+            self.finished.emit({
+                'ok': False,
+                'code': 'no_root',
+                'emulator': emu_name,
+                'guide': EMULATOR_GUIDES.get(emu_name, EMULATOR_GUIDES['Android Emulator / Device'])['root'],
+            })
+            return
+
+        if not dev.is_package_installed(pkg):
+            self.finished.emit({
+                'ok': False,
+                'code': 'no_dokkan',
+                'emulator': emu_name,
+                'package': pkg,
+                'region': self.region,
+            })
+            return
+
+        dot_dir = f'/data/data/{pkg}/files/.{pkg}'
+        self.progress.emit('info', f'Reading Dokkan ({self.region.upper()}) account from {emu_name}...')
+        r_id = dev.root_shell(f'cat {dot_dir}/identifier', timeout=8)
+        raw_ident_enc = r_id.stdout.strip() if r_id.returncode == 0 else ''
+        if not raw_ident_enc:
+            self.finished.emit({
+                'ok': False,
+                'code': 'no_account_in_emulator',
+                'emulator': emu_name,
+                'region': self.region,
+            })
+            return
+
+        r_dev = dev.root_shell(f'cat {dot_dir}/device', timeout=8)
+        raw_dev_enc = r_dev.stdout.strip() if r_dev.returncode == 0 else ''
+
+        key = KNOWN_KEYS.get(self.region)
+        if key and raw_dev_enc:
+            try:
+                if not UUID_RE.match(_aes_decrypt_b64(raw_dev_enc, key)):
+                    key = None
+            except Exception:
+                key = None
+        if not key:
+            self.progress.emit('info', f'Extracting live AES key from {pkg}...')
+            key = dev.extract_aes_key_from_apk(pkg, verify_device_b64=raw_dev_enc)
+
+        identifier = _aes_decrypt_b64(raw_ident_enc, key).strip()
+        if not identifier:
+            raise RuntimeError('Decrypted identifier was empty.')
+
+        dev_uuid = str(uuid.uuid4())
+        if raw_dev_enc:
+            try:
+                dec_u = _aes_decrypt_b64(raw_dev_enc, key).strip()
+                if UUID_RE.match(dec_u):
+                    dev_uuid = dec_u
+            except Exception:
+                pass
+
+        # Save into Documents\LegendX\DBD\<save_name>\account.json
+        save_dir = self.saves_dir / self.save_name
+        save_dir.mkdir(parents=True, exist_ok=True)
+        unique_id = f'{dev_uuid}:{uuid.uuid4().hex[:16]}'
+        account_payload = {
+            'identifier': identifier,
+            'ad_id': str(uuid.uuid4()),
+            'unique_id': unique_id,
+            'device_token': 'failed',
+            'region': self.region,
+            'platform': 'android',
+        }
+        (save_dir / 'account.json').write_text(
+            json.dumps(account_payload, indent=2, ensure_ascii=False) + '\n',
+            encoding='utf-8',
+        )
+        data_meta = {
+            'region': self.region,
+            'platform': 'android',
+        }
+        (save_dir / 'data.json').write_text(
+            json.dumps(data_meta, indent=2, ensure_ascii=False) + '\n',
+            encoding='utf-8',
+        )
+
+        self.finished.emit({
+            'ok': True,
+            'code': 'imported',
+            'save_name': self.save_name,
+            'region': self.region,
+            'emulator': emu_name,
+            'path': str(save_dir),
+        })
+
+
+class DokkanImportDialog(QDialog):
+    """Guides the user step-by-step to transfer their phone account into LDPlayer/MuMu, then pulls it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        emu_label = 'MuMu Player' if IS_MACOS else 'LDPlayer 14'
+        link_text = 'MuMu Player' if IS_MACOS else 'LDPlayer'
+        link_url = MUMU_MAC_DOWNLOAD_URL if IS_MACOS else LDPLAYER_DOWNLOAD_URL
+
+        self.setWindowTitle(f'LegendX — Import Dokkan Account from {emu_label}')
+        self.setModal(True)
+        self.setMinimumWidth(540)
+        self.setStyleSheet(
+            'QDialog { background: #F7F7F8; color: #111113; }'
+            'QLabel { color: #111113; background: transparent; }'
+            'QLineEdit, QComboBox { background: #FFFFFF; border: 1px solid #D4D4D8; '
+            'border-radius: 8px; padding: 8px 10px; color: #111113; }'
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 20)
+        root.setSpacing(12)
+
+        title = QLabel(f'Import Your Phone Account via {emu_label}', self)
+        title.setStyleSheet('font-size: 18px; font-weight: 800; color: #111113;')
+        root.addWidget(title)
+
+        intro = QLabel(
+            f'Need the emulator? Download '
+            f'<a href="{link_url}" style="color:#2563EB; font-weight:700; text-decoration:underline;">{link_text}</a>. '
+            f'Follow these steps before clicking <b>Import Now</b>:',
+            self,
+        )
+        intro.setTextFormat(Qt.TextFormat.RichText)
+        intro.setOpenExternalLinks(True)
+        intro.setWordWrap(True)
+        intro.setStyleSheet('font-size: 13px; color: #27272A;')
+        root.addWidget(intro)
+
+        steps_html = (
+            '<div style="background:#FFFFFF; border:1px solid #E4E4E7; border-radius:10px; '
+            'padding:14px 16px; font-size:12.5px; color:#27272A; line-height:1.5;">'
+            '<b>Global (Android / iOS):</b><br>'
+            f'1. Open <b>Dokkan Battle Global</b> inside {emu_label} (with Root &amp; ADB enabled).<br>'
+            '2. Tap <b>Data Transfer &rarr; Google / Bandai Namco ID</b> and sign into your phone account.<br>'
+            '3. Once the game loads your account, click <b>Import Now</b> below.<br><br>'
+            '<b>Japan (Dokkan JP):</b><br>'
+            f'1. First turn <b>OFF Root</b> in {emu_label}, restart it, open <b>Dokkan JP</b>, and sign in via <b>Data Transfer</b>.<br>'
+            f'2. Close Dokkan JP, turn <b>ON Root</b> in {emu_label}, restart it, then click <b>Import Now</b> below.<br><br>'
+            '<span style="color:#B45309;"><b>Note:</b> Android &rarr; emulator keeps 100% of Dragon Stones. '
+            'iPhone &rarr; Android emulator resets Dragon Stones on transfer.</span>'
+            '</div>'
+        )
+        steps_lbl = QLabel(steps_html, self)
+        steps_lbl.setTextFormat(Qt.TextFormat.RichText)
+        steps_lbl.setWordWrap(True)
+        root.addWidget(steps_lbl)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+        self.name_edit = QLineEdit(self)
+        self.name_edit.setPlaceholderText('New save name (e.g. mymain)')
+        self.region_combo = QComboBox(self)
+        self.region_combo.addItem('Global (GB)', 'gb')
+        self.region_combo.addItem('Japan (JP)', 'jp')
+        form.addRow('Save name:', self.name_edit)
+        form.addRow('Dokkan version:', self.region_combo)
+        root.addLayout(form)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QPushButton('Cancel', self)
+        cancel_btn.setStyleSheet(
+            'QPushButton { background:#FFFFFF; color:#27272A; border:1px solid #D4D4D8; '
+            'border-radius:10px; padding:10px 18px; font-weight:600; }'
+        )
+        cancel_btn.clicked.connect(self.reject)
+        go_btn = QPushButton('Import Now', self)
+        go_btn.setStyleSheet(
+            'QPushButton { background:#111113; color:#FFFFFF; border:none; '
+            'border-radius:10px; padding:10px 20px; font-weight:700; }'
+        )
+        go_btn.clicked.connect(self._validate_and_accept)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(go_btn)
+        root.addLayout(btn_row)
+
+    def _validate_and_accept(self):
+        name = self.name_edit.text().strip()
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
+            QMessageBox.warning(self, 'Invalid Name', 'Use letters, numbers, - or _ for the save name.')
+            return
+        self.accept()
+
+
+# ---------------------------------------------------------------------------
 # High-level Qt Orchestrator (called directly from MainWindow)
 # ---------------------------------------------------------------------------
 class DokkanLinkManager(QObject):
-    """Manages first-click prompt, headless worker thread, and interactive Qt error recovery."""
+    """Manages first-click prompt, headless link/import workers, and interactive Qt error recovery."""
 
     log_message = pyqtSignal(str, str)    # (level, text)
     status_changed = pyqtSignal(str)      # status text for AccountsPage.bandai_status
+    accounts_updated = pyqtSignal()       # emitted when a new save is imported
 
     def __init__(self, parent_window):
         super().__init__(parent_window)
@@ -858,14 +1138,31 @@ class DokkanLinkManager(QObject):
         self._thread = None
         self._worker = None
         self._busy = False
+        self._mode = 'link'               # 'link' or 'import'
         self._current_save_name = ''
         self._current_save_data = {}
+        self._import_region = 'gb'
+        self._import_saves_dir = None
+
+    def start_import(self, saves_dir: Path):
+        if self._busy:
+            self.log_message.emit('warning', 'A Dokkan emulator operation is already in progress.')
+            return
+        dlg = DokkanImportDialog(self._win)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._mode = 'import'
+        self._current_save_name = dlg.name_edit.text().strip()
+        self._import_region = str(dlg.region_combo.currentData() or 'gb')
+        self._import_saves_dir = Path(saves_dir)
+        self._launch_worker()
 
     def start_link(self, save_name: str, save_data: dict, force_guide: bool = False):
         if self._busy:
             self.log_message.emit('warning', 'Dokkan linking is already in progress.')
             return
 
+        self._mode = 'link'
         self._current_save_name = save_name
         self._current_save_data = dict(save_data or {})
         region = str(self._current_save_data.get('region') or 'gb').strip().lower()
@@ -886,11 +1183,22 @@ class DokkanLinkManager(QObject):
 
     def _launch_worker(self, custom_adb: str = ''):
         self._busy = True
-        self.status_changed.emit('Linking Dokkan save via LDPlayer in background…')
-        self.log_message.emit('info', f"Starting headless Dokkan link for '{self._current_save_name}'...")
+        emu_label = 'MuMu Player' if IS_MACOS else 'LDPlayer'
+        if self._mode == 'import':
+            self.status_changed.emit(f'Importing Dokkan save from {emu_label} in background…')
+            self.log_message.emit('info', f"Importing Dokkan ({self._import_region.upper()}) save '{self._current_save_name}'...")
+            worker = DokkanImportWorker(
+                self._current_save_name,
+                self._import_region,
+                self._import_saves_dir,
+                custom_adb=custom_adb,
+            )
+        else:
+            self.status_changed.emit(f'Linking Dokkan save via {emu_label} in background…')
+            self.log_message.emit('info', f"Starting headless Dokkan link for '{self._current_save_name}'...")
+            worker = DokkanLinkWorker(self._current_save_name, self._current_save_data, custom_adb=custom_adb)
 
         thread = QThread(self)
-        worker = DokkanLinkWorker(self._current_save_name, self._current_save_data, custom_adb=custom_adb)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.progress.connect(self._on_progress)
@@ -912,6 +1220,21 @@ class DokkanLinkManager(QObject):
         self._worker = None
 
         if result.get('ok'):
+            if result.get('code') == 'imported':
+                save_name = result.get('save_name', self._current_save_name)
+                reg = str(result.get('region', 'gb')).upper()
+                emu = result.get('emulator', 'LDPlayer')
+                self.status_changed.emit(f"Imported '{save_name}' ({reg}) from {emu}!")
+                self.log_message.emit('success', f"Imported Dokkan ({reg}) save '{save_name}' from {emu}!")
+                self.accounts_updated.emit()
+                QMessageBox.information(
+                    self._win,
+                    'Dokkan Account Imported',
+                    f"Account '{save_name}' ({reg}) was imported from {emu}!\n\n"
+                    'It is now in your Accounts list — click Load to start farming.',
+                )
+                return
+
             region = result.get('region', 'gb')
             platform = result.get('platform', 'android')
             emu = result.get('emulator', 'LDPlayer')
@@ -1026,6 +1349,26 @@ class DokkanLinkManager(QObject):
                 self._launch_worker()
                 return
             self.status_changed.emit(f'Install Dokkan Battle ({reg}) in {emu} first.')
+            return
+
+        if code == 'no_account_in_emulator':
+            emu = result.get('emulator', 'LDPlayer')
+            reg = str(result.get('region', 'gb')).upper()
+            box = QMessageBox(self._win)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle('No Dokkan Account Found in Emulator')
+            box.setText(f'No logged-in Dokkan ({reg}) account was found in {emu}.')
+            box.setInformativeText(
+                f'Open Dokkan Battle ({reg}) in {emu}, sign into your account via Data Transfer -> Google / Bandai Namco ID, '
+                'wait until it loads, then click Retry.'
+            )
+            retry_btn = box.addButton('Retry', QMessageBox.ButtonRole.AcceptRole)
+            box.addButton('Cancel', QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is retry_btn:
+                self._launch_worker()
+                return
+            self.status_changed.emit(f'Sign into Dokkan ({reg}) in {emu} first.')
             return
 
         err = str(result.get('message') or 'Unknown linking error.')

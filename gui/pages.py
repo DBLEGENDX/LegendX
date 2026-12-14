@@ -457,6 +457,11 @@ class AccountsPage(BasePage):
         self._busy_sensitive.append(import_button)
         self.bandai_import_button = import_button
         self.link_button = self.bind_action(ActionButton('Link loaded account', 'link'), 'link_bandai')
+        self.dokkan_import_button = ActionButton('Import from LDPlayer 14', 'bandai', accent=True)
+        self.dokkan_import_button.clicked.connect(
+            lambda: self.action_requested.emit('dokkan_import_emulator', {})
+        )
+        self.dokkan_import_button.hide()
         self.dokkan_guide_button = ActionButton('LDPlayer 14 Setup Guide', 'info')
         self.dokkan_guide_button.clicked.connect(
             lambda: self.action_requested.emit('link_bandai', {'force_guide': True})
@@ -466,6 +471,7 @@ class AccountsPage(BasePage):
         bandai_form.addRow('Region', self.bandai_region)
         bandai_form.addRow('Platform', self.bandai_platform)
         bandai_form.addRow(import_button)
+        bandai_form.addRow(self.dokkan_import_button)
         bandai_form.addRow(self.link_button)
         bandai_form.addRow(self.dokkan_guide_button)
         self.bandai_status = QLabel('')
@@ -563,12 +569,13 @@ class AccountsPage(BasePage):
         if is_dokkan:
             import sys as _sys
             emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
-            self.bandai_box.setTitle(f'Link Account ({emu_label} — Android / iOS / JP)')
+            self.bandai_box.setTitle(f'Import & Link ({emu_label} — Global / JP / iOS / Android)')
             self.bandai_guide.setText(
-                '• Select or load a Dokkan save on the left, then click Link loaded account.\n'
-                f'• LegendX clears old emulator data, injects your save headlessly into {emu_label}, '
-                'and launches Dokkan so you can link with Google or Bandai Namco ID.'
+                f'• Import: Sign into your phone account inside {emu_label} (Google / Bandai ID), then click Import.\n'
+                f'• Link: Select a save on the left and click Link to inject it into {emu_label} headlessly.'
             )
+            self.dokkan_import_button.setText(f'Import from {emu_label}')
+            self.dokkan_import_button.show()
             self.link_button.setText(f'Link loaded account ({emu_label})')
             self.dokkan_guide_button.setText(f'{emu_label} Setup Guide')
             self.dokkan_guide_button.show()
@@ -580,6 +587,7 @@ class AccountsPage(BasePage):
                 '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
                 '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
             )
+            self.dokkan_import_button.hide()
             self.link_button.setText('Link loaded account')
             self.dokkan_guide_button.hide()
             for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):

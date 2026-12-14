@@ -830,6 +830,12 @@ class MainWindow(QMainWindow):
 
     def _on_action_started(self, action):
         visual = self._teams_visual()
+        if action == 'dokkan_import_emulator':
+            try:
+                self._start_dokkan_import()
+            except Exception as exc:
+                self._on_log_message('error', f'Dokkan import init failed: {exc}')
+            return None
         if action == 'link_bandai':
             self.pages['accounts'].bandai_status.setText('Linking the account to Bandai ID…')
         if action == 'autotraining' and visual is not None:
@@ -991,6 +997,12 @@ class MainWindow(QMainWindow):
 
     def _on_action_failed(self, action, message):
         visual = self._teams_visual()
+        if action == 'dokkan_import_emulator':
+            try:
+                self._start_dokkan_import()
+            except Exception as exc:
+                self._on_log_message('error', f'Dokkan import init failed: {exc}')
+            return None
         if action == 'link_bandai':
             self.pages['accounts'].bandai_status.setText('Bandai ID link not confirmed: {}'.format((message or 'see the log')))
             self._summary_refresh_requested = False
@@ -1285,6 +1297,12 @@ class MainWindow(QMainWindow):
             sname = str(data.get('save_name') or '').strip()
             if sname:
                 self._loaded_save_name = sname
+        if action == 'dokkan_import_emulator':
+            try:
+                self._start_dokkan_import()
+            except Exception as exc:
+                self._on_log_message('error', f'Dokkan import init failed: {exc}')
+            return None
         if action == 'link_bandai':
             try:
                 from . import local_saves as _ls_mod
@@ -1296,15 +1314,25 @@ class MainWindow(QMainWindow):
                 return None
         self.controller.submit(action, payload)
 
-    def _start_dokkan_link(self, force_guide: bool = False):
-        import json as _json
-        from . import local_saves as _ls_mod
+    def _ensure_dokkan_linker(self):
         from .dokkan_linker import DokkanLinkManager
-
         if getattr(self, '_dokkan_linker', None) is None:
             self._dokkan_linker = DokkanLinkManager(self)
             self._dokkan_linker.log_message.connect(self._on_log_message)
             self._dokkan_linker.status_changed.connect(self.pages['accounts'].bandai_status.setText)
+            self._dokkan_linker.accounts_updated.connect(lambda: self.controller.submit('list_accounts'))
+        return self._dokkan_linker
+
+    def _start_dokkan_import(self):
+        from . import local_saves as _ls_mod
+        linker = self._ensure_dokkan_linker()
+        linker.start_import(_ls_mod.get_saves_dir('dokkan'))
+
+    def _start_dokkan_link(self, force_guide: bool = False):
+        import json as _json
+        from . import local_saves as _ls_mod
+
+        linker = self._ensure_dokkan_linker()
 
         # Prefer the currently loaded save; fall back to the selected save in the Accounts list
         save_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
@@ -1330,7 +1358,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, 'Invalid Save', f'Could not read {acc_path.name}: {exc}')
             return None
 
-        self._dokkan_linker.start_link(save_name, save_data, force_guide=force_guide)
+        linker.start_link(save_name, save_data, force_guide=force_guide)
 
     def _refresh_status_text(self):
         self.status_text.setText(tr(self._status_key, self.language))
