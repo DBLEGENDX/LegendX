@@ -35,6 +35,36 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Configure Gradle Google Maven Central mirror (avoids 429)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+          def rewrite = { repo ->
+              if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                  repo.setUrl(mirrorUrl)
+              }
+          }
+          allprojects {
+              buildscript { repositories.all(rewrite) }
+              repositories.all(rewrite)
+          }
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.all(rewrite)
+              settings.dependencyResolutionManagement.repositories.all(rewrite)
+          }
+          EOF
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('mobile_app/package.json', 'build_android.py') }}
+          restore-keys: |
+            gradle-android-
+
       - name: Install Python build dependencies
         run: python -m pip install --upgrade pip requests pillow
 
