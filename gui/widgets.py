@@ -81,12 +81,17 @@ class FarmMonitor(QFrame):
         titles = QVBoxLayout()
         self.eyebrow = QLabel(tr('live.title', 'en'))
         self.eyebrow.setObjectName('FarmMonitorEyebrow')
+        self.account_banner = QLabel('')
+        self.account_banner.setObjectName('MutedLabel')
+        self.account_banner.setStyleSheet('color: #1D4ED8; font-weight: 700; font-size: 12px;')
+        self.account_banner.setVisible(False)
         self.stage_title = QLabel(tr('live.waiting', 'en'))
         self.stage_title.setObjectName('FarmMonitorTitle')
         self.stage_title.setWordWrap(True)
         self.stage_meta = QLabel(tr('live.choose_mode', 'en'))
         self.stage_meta.setObjectName('MutedLabel')
         titles.addWidget(self.eyebrow)
+        titles.addWidget(self.account_banner)
         titles.addWidget(self.stage_title)
         titles.addWidget(self.stage_meta)
         heading.addLayout(titles, 1)
@@ -173,6 +178,19 @@ class FarmMonitor(QFrame):
         self.status.setProperty('state', state)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
+
+    def set_active_accounts(self, primary_name='', partner_name='', partner_cc=None):
+        primary = str(primary_name or '').strip()
+        partner = str(partner_name or '').strip()
+        parts = []
+        if primary:
+            parts.append(f'Playing: {primary}')
+        if partner:
+            cc_txt = f' ({int(partner_cc):,} CC)' if partner_cc else ''
+            parts.append(f'Raid/Co-Op Partner: {partner}{cc_txt}')
+        text = '  •  '.join(parts)
+        self.account_banner.setText(text)
+        self.account_banner.setVisible(bool(text))
 
     def begin_session(self, label='Farm'):
         self._running = True

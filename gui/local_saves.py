@@ -130,14 +130,61 @@ def list_local_saves() -> list:
         meta = _read_metadata(child)
         if not meta:
             continue
+        try:
+            mtime = float((child / 'data.json').stat().st_mtime) if (child / 'data.json').is_file() else float(child.stat().st_mtime)
+        except OSError:
+            mtime = 0.0
         entries.append({
             'name': child.name,
             'region': str(meta.get('region', '') or '').strip(),
             'platform': str(meta.get('platform', '') or '').strip(),
             'id': str(meta.get('playerId', '') or '').strip(),
             'player': str(meta.get('playerName', '') or '').strip(),
+            'cc': int(meta.get('cc') or 0),
+            'rank': int(meta.get('rank') or 0),
+            'mtime': mtime,
         })
     return entries
+
+
+def update_local_save_stats(save_name: str, cc=None, rank=None) -> bool:
+    """Persist latest CC & Z-Level into the local save's data.json for smart partner selection."""
+    save_dir = _safe_save_dir(save_name)
+    if save_dir is None or not save_dir.is_dir():
+        return False
+    data_json = save_dir / 'data.json'
+    meta = {}
+    if data_json.is_file():
+        try:
+            loaded = json.loads(data_json.read_text(encoding='utf-8-sig'))
+            if isinstance(loaded, dict):
+                meta.update(loaded)
+        except (OSError, ValueError):
+            pass
+    changed = False
+    if cc is not None:
+        try:
+            cc_val = int(cc)
+            if meta.get('cc') != cc_val:
+                meta['cc'] = cc_val
+                changed = True
+        except (TypeError, ValueError):
+            pass
+    if rank is not None:
+        try:
+            rank_val = int(rank)
+            if meta.get('rank') != rank_val:
+                meta['rank'] = rank_val
+                changed = True
+        except (TypeError, ValueError):
+            pass
+    if not changed:
+        return True
+    try:
+        data_json.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding='utf-8')
+        return True
+    except OSError:
+        return False
 
 
 def pack_save_bundle(save_name: str) -> dict:

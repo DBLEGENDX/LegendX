@@ -470,11 +470,20 @@ class CloudController(QObject):
                 and str(e.get('name') or '').strip().lower() != cur_name.lower()
             ]
             chosen_partner = requested_partner
+            chosen_entry = None
             if not chosen_partner and others:
-                # Prefer highest-CC / highest-rank partner save (most likely to have Co-Op/Raid unlocked!)
-                others.sort(key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0)), reverse=True)
-                chosen_partner = str(others[0].get('name') or '').strip()
+                # Prefer highest-CC / highest-rank / most-recently-updated partner save (most likely unlocked!)
+                others.sort(
+                    key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0), float(e.get('mtime') or 0.0)),
+                    reverse=True,
+                )
+                chosen_entry = others[0]
+                chosen_partner = str(chosen_entry.get('name') or '').strip()
+            elif chosen_partner:
+                chosen_entry = next((e for e in others if str(e.get('name') or '').strip().lower() == chosen_partner.lower()), None)
             if not chosen_partner:
+                self._last_partner_save = ''
+                self._last_partner_cc = 0
                 self.action_failed.emit(
                     send_action,
                     'Raid / Co-Op Auto requires at least 2 DBL saves (Host + Partner). '
@@ -486,6 +495,12 @@ class CloudController(QObject):
             except Exception as exc:
                 self.action_failed.emit(send_action, f"Could not load partner save '{chosen_partner}': {exc}")
                 return
+            p_cc = int((chosen_entry or {}).get('cc') or 0)
+            p_rank = int((chosen_entry or {}).get('rank') or 0)
+            self._last_partner_save = chosen_partner
+            self._last_partner_cc = p_cc
+            cc_note = f' ({p_cc:,} CC, Z-Lv {p_rank})' if (p_cc or p_rank) else ''
+            self.log_message.emit('info', f'Raid/Co-Op partner selected: "{chosen_partner}"{cc_note}')
             data['partner_save'] = chosen_partner
             data['partner_save_bundle'] = p_bundle
         elif send_action == 'run_all_farm' and self.game == 'dbl':
@@ -498,12 +513,24 @@ class CloudController(QObject):
                 if str(e.get('name') or '').strip()
                 and str(e.get('name') or '').strip().lower() != cur_name.lower()
             ]
+            self._last_partner_save = ''
+            self._last_partner_cc = 0
             if others:
-                others.sort(key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0)), reverse=True)
-                chosen_partner = str(others[0].get('name') or '').strip()
+                others.sort(
+                    key=lambda e: (int(e.get('cc') or 0), int(e.get('rank') or 0), float(e.get('mtime') or 0.0)),
+                    reverse=True,
+                )
+                chosen_entry = others[0]
+                chosen_partner = str(chosen_entry.get('name') or '').strip()
+                p_cc = int(chosen_entry.get('cc') or 0)
+                p_rank = int(chosen_entry.get('rank') or 0)
                 try:
                     data['partner_save'] = chosen_partner
                     data['partner_save_bundle'] = local_saves.pack_save_bundle(chosen_partner)
+                    self._last_partner_save = chosen_partner
+                    self._last_partner_cc = p_cc
+                    cc_note = f' ({p_cc:,} CC, Z-Lv {p_rank})' if (p_cc or p_rank) else ''
+                    self.log_message.emit('info', f'Auto-paired Raid/Co-Op partner for Full Farm: "{chosen_partner}"{cc_note}')
                 except Exception:
                     pass
         elif send_action == 'login_bandai':

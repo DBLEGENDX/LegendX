@@ -755,9 +755,14 @@ class FarmPage(BasePage):
     def set_busy(self, busy):
         super().set_busy(busy)
 
-    def begin_tracking(self, action):
+    def set_active_accounts(self, primary_name='', partner_name='', partner_cc=None):
+        if hasattr(self.monitor, 'set_active_accounts'):
+            self.monitor.set_active_accounts(primary_name, partner_name, partner_cc)
+
+    def begin_tracking(self, action, account_name='', partner_name='', partner_cc=None):
         labels = {'run_story': tr('farm.tracking_story', self.language), 'run_events': tr('farm.tracking_events', self.language), 'run_all_farm': tr('farm.tracking_all', self.language), 'run_stage_repeated': tr('farm.tracking_stage', self.language), 'automissions': tr('action.auto_missions', self.language), 'run_auto_missions': tr('action.auto_missions', self.language), 'run_boss_rush': tr('action.boss_rush', self.language), 'run_raid_auto': 'Raid Auto (2-Account)', 'run_coop_auto': 'Co-Op Auto (2-Account)', 'run_daily_spin': 'Daily Spin Wheel'}
         self.monitor.begin_session(labels.get(action, 'Farm DB Legends'))
+        self.set_active_accounts(account_name, partner_name, partner_cc)
         self.return_button.setEnabled(False)
         self.content_stack.setCurrentWidget(self.monitor_page)
 

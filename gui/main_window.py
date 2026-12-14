@@ -704,6 +704,17 @@ class MainWindow(QMainWindow):
             last_map[key] = now
             return True
 
+        import re as _re
+        m_partner = _re.search(r'partner account "([^"]+)" connected', str(message or ''), _re.IGNORECASE)
+        if m_partner:
+            p_name = m_partner.group(1).strip()
+            h_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            p_cc = int(getattr(self.controller, '_last_partner_cc', 0) or 0) if str(getattr(self.controller, '_last_partner_save', '') or '').strip().lower() == p_name.lower() else 0
+            try:
+                self.pages['farm'].set_active_accounts(h_name, p_name, p_cc)
+            except Exception:
+                pass
+
         if ('status=1003' in low and 'bandai' in low) and _can_show('bandai_1003'):
             QTimer.singleShot(0, lambda: QMessageBox.warning(
                 self,
@@ -718,14 +729,22 @@ class MainWindow(QMainWindow):
                 '4. If 2FA took >60s, the login token expired — click Import again to retry.\n\n'
                 'Tip (Android): You can also import directly with your ECD file in Accounts (no Bandai ID or 24h cooldown!).',
             ))
-        elif ('cmdid=5632' in low and 'status=32764' in low) and _can_show('coop_locked_32764'):
-            QTimer.singleShot(0, lambda: QMessageBox.warning(
+        elif ('[coop_locked:' in low or ('cmdid=5632' in low and 'status=32764' in low)) and _can_show('coop_locked_32764'):
+            m_acct = _re.search(r'\[coop_locked:([^\]]+)\]', str(message or ''), _re.IGNORECASE)
+            locked_acct = (
+                m_acct.group(1).strip()
+                if m_acct
+                else (str(getattr(self, '_loaded_save_name', '') or '').strip() or 'your loaded save')
+            )
+            QTimer.singleShot(0, lambda acct=locked_acct: QMessageBox.warning(
                 self,
-                'Co-Op / Raid Locked on This Account',
-                'DBL refused Co-Op/Raid (status=32764) because this account has not unlocked Hyperdimensional Co-Op yet.\n\n'
-                'How to fix:\n'
-                '• Run Story Normal (Parts 1–2) first on this save until Co-Op is unlocked.\n'
-                '• Then run Raid Auto / Co-Op Auto with 2 unlocked accounts!',
+                f'Co-Op / Raid Locked on "{acct}"',
+                f'DBL refused Co-Op/Raid (status=32764) because account "{acct}" has not unlocked Hyperdimensional Co-Op yet.\n\n'
+                f'Account that still needs Story missions:\n'
+                f'  →  {acct}\n\n'
+                f'How to fix:\n'
+                f'• Load "{acct}" in Accounts and run Story Normal (Parts 1–3) until Co-Op/Raid is unlocked.\n'
+                f'• Then run Raid Auto / Co-Op Auto with 2 unlocked accounts!',
             ))
         elif '[raid_partner_needed]' in low and _can_show('raid_partner_needed', cooldown=60.0):
             QTimer.singleShot(0, lambda: QMessageBox.information(
@@ -862,6 +881,13 @@ class MainWindow(QMainWindow):
             st_anim.start()
             self.tele_zeni.setText('Zeni: ' + format(zeni, ',').replace(',', ' '))
             self.region_pill.setText(f'{region} · {plat}'.strip(' ·') or 'ONLINE')
+            save_key = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            if save_key:
+                try:
+                    from . import local_saves as _ls_stats
+                    _ls_stats.update_local_save_stats(save_key, cc=cc, rank=rank)
+                except Exception:
+                    pass
         else:
             self.tele_player.setText('No account')
             self.tele_meta.setText('Select a save to connect')
@@ -936,7 +962,13 @@ class MainWindow(QMainWindow):
         if action in self.FARM_ACTIONS:
             self._status_key = 'status.farming'
             self._refresh_status_text()
-            self.pages['farm'].begin_tracking(action)
+            host_name = str(getattr(self, '_loaded_save_name', '') or '').strip()
+            partner_name = ''
+            partner_cc = 0
+            if action in ('run_raid_auto', 'run_coop_auto', 'run_all_farm'):
+                partner_name = str(getattr(self.controller, '_last_partner_save', '') or '').strip()
+                partner_cc = int(getattr(self.controller, '_last_partner_cc', 0) or 0)
+            self.pages['farm'].begin_tracking(action, account_name=host_name, partner_name=partner_name, partner_cc=partner_cc)
             return None
 
     def _set_connected(self, connected):
