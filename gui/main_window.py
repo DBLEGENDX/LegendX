@@ -972,7 +972,7 @@ class MainWindow(QMainWindow):
         if action == 'link_bandai':
             self.pages['accounts'].bandai_status.setText('Linking the account to Bandai ID…')
         if action == 'link_google':
-            self.pages['accounts'].bandai_status.setText('Opening Google Sign-In to link this Dokkan account…')
+            self.pages['accounts'].bandai_status.setText('Opening Google Sign-In to link this account…')
         if action == 'unlink_google':
             self.pages['accounts'].bandai_status.setText('Unlinking Google from this Dokkan account…')
         if action == 'autotraining' and visual is not None:
@@ -1067,7 +1067,7 @@ class MainWindow(QMainWindow):
             self._summary_refresh_requested = False
         elif action == 'link_google':
             ok = bool(result is True or (isinstance(result, dict) and result.get('linked')))
-            message = 'Dokkan account linked to Google successfully!' if ok else 'Google link not confirmed. Check the log.'
+            message = 'Account linked to Google successfully!' if ok else 'Google link not confirmed. Check the log.'
             self.pages['accounts'].bandai_status.setText(message)
             self._on_log_message('success' if ok else 'warning', message)
             self._summary_refresh_requested = False

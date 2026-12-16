@@ -341,6 +341,11 @@ class CloudController(QObject):
                 'info',
                 'Opening Google Sign-In locally on your PC — sign in to connect your Dokkan account…',
             )
+        elif kind == 'google_embedded':
+            self.log_message.emit(
+                'info',
+                'Opening Google Sign-In locally on your PC — sign in and click "I agree" to connect your DB Legends account…',
+            )
         elif browser_challenge._is_dokkan_captcha_url(url):
             if browser_challenge._find_chromium_browser():
                 self.log_message.emit('info', 'Opening Dokkan CAPTCHA window — complete the puzzle to verify automatically…')
@@ -374,6 +379,12 @@ class CloudController(QObject):
                     )
                     if not token:
                         err = 'Google sign-in timed out or was cancelled.'
+                elif kind == 'google_embedded':
+                    token = browser_challenge.complete_google_embedded_in_browser(
+                        url, title=title, timeout=300.0
+                    )
+                    if not token:
+                        err = 'Google sign-in timed out or was cancelled.'
                 else:
                     token = browser_challenge.complete_captcha_in_browser(url, timeout=300.0)
                     if not token:
@@ -386,10 +397,10 @@ class CloudController(QObject):
                         'success',
                         'Bandai Namco authorization captured locally! Finishing setup…',
                     )
-                elif kind == 'google_oauth':
+                elif kind in ('google_oauth', 'google_embedded'):
                     self.log_message.emit(
                         'success',
-                        'Google authorization captured locally! Finishing Dokkan setup…',
+                        'Google authorization captured locally! Finishing account setup…',
                     )
                 else:
                     self.log_message.emit('success', 'Captcha verified! Sending token to LegendX Cloud…')
@@ -397,7 +408,7 @@ class CloudController(QObject):
                 default_warn = (
                     'Bandai Namco login was not completed.'
                     if kind == 'bandai_oauth'
-                    else ('Google sign-in was not completed.' if kind == 'google_oauth' else 'Captcha was not completed.')
+                    else ('Google sign-in was not completed.' if kind in ('google_oauth', 'google_embedded') else 'Captcha was not completed.')
                 )
                 self.log_message.emit('warning', err or default_warn)
             self._post_async('/api/engine/challenge-response', {'challenge_id': cid, 'token': token, 'error': err})

@@ -603,21 +603,22 @@ class AccountsPage(BasePage):
             self.bandai_form.setRowVisible(self.google_link_button, True)
             self.bandai_form.setRowVisible(self.google_unlink_button, True)
         else:
-            self.bandai_box.setTitle('Bandai ID (Import or Link Your Own Account)')
+            self.bandai_box.setTitle('Bandai ID & Google Sign-In (Import or Link Your Account)')
             self.bandai_guide.setText(
-                '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
-                '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
+                '• Import (Bandai ID / Google): Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
+                '• Link: Load a save from the left first, then bind it to Bandai Namco ID or Google Play Games.'
             )
-            self.google_import_button.hide()
-            self.google_link_button.hide()
+            self.google_import_button.show()
+            self.google_link_button.show()
             self.google_unlink_button.hide()
             self.dokkan_import_button.hide()
-            self.link_button.setText('Link loaded account')
+            self.link_button.setText('Link loaded account (Bandai ID)')
             self.dokkan_guide_button.hide()
             for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):
                 self.bandai_form.setRowVisible(w, True)
-            self.bandai_form.setRowVisible(self.google_import_button, False)
-            self.bandai_form.setRowVisible(self.google_link_button, False)
+            self.bandai_form.setRowVisible(self.google_import_button, True)
+            self.bandai_form.setRowVisible(self.google_link_button, True)
+            self.bandai_form.setRowVisible(self.google_unlink_button, False)
             self.bandai_form.setRowVisible(self.google_unlink_button, False)
 
     def _create_fresh(self):

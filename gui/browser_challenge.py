@@ -1812,3 +1812,148 @@ def complete_google_oauth_in_browser(
                 raise
             last_err = exc
     raise last_err or RuntimeError('Could not open a local browser for Google sign-in.')
+
+
+def _complete_google_embedded_chromium(
+    browser_exe: str,
+    url: str = 'https://accounts.google.com/EmbeddedSetup',
+    timeout: float = 300.0,
+) -> str:
+    """Open Google EmbeddedSetup in a clean Chromium window and capture the `oauth_token` cookie via CDP."""
+    profile_dir = tempfile.mkdtemp(prefix='legendx_gemb_')
+    debug_port = _free_local_port()
+    cmd = [
+        browser_exe,
+        f'--remote-debugging-port={debug_port}',
+        f'--user-data-dir={profile_dir}',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-default-apps',
+        '--disable-extensions',
+        '--disable-sync',
+        '--new-window',
+        '--window-size=520,760',
+        'about:blank',
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    debugger_addr = f'127.0.0.1:{debug_port}'
+    ws = None
+    try:
+        ws_url = ''
+        t_start = time.monotonic()
+        while (time.monotonic() - t_start) < 15.0:
+            try:
+                with urlopen(f'http://{debugger_addr}/json', timeout=2.0) as resp:
+                    targets = json.loads(resp.read().decode('utf-8', 'replace'))
+                for t in targets:
+                    if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl'):
+                        ws_url = str(t['webSocketDebuggerUrl'])
+                        break
+                if ws_url:
+                    break
+            except Exception:
+                time.sleep(0.2)
+        if not ws_url:
+            raise RuntimeError('Could not connect to browser DevTools for Google sign-in.')
+
+        ws = _RawWebSocket(ws_url, timeout=1.0)
+        seq = [1]
+
+        def _send(method, params=None):
+            mid = seq[0]
+            seq[0] += 1
+            ws.send_json({'id': mid, 'method': method, 'params': params or {}})
+            return mid
+
+        _send('Page.enable')
+        _send('Network.enable')
+        _send('Page.navigate', {'url': str(url or 'https://accounts.google.com/EmbeddedSetup')})
+        try:
+            _send('Page.bringToFront', {})
+        except Exception:
+            pass
+
+        deadline = time.monotonic() + float(timeout)
+        last_poll = 0.0
+        cookie_req_ids = set()
+        while time.monotonic() < deadline:
+            if proc.poll() is not None and not _devtools_alive(debugger_addr):
+                raise RuntimeError('Google sign-in window was closed before completing sign-in.')
+            now = time.monotonic()
+            if (now - last_poll) >= 0.6:
+                last_poll = now
+                try:
+                    cid = _send('Network.getAllCookies', {})
+                    cookie_req_ids.add(cid)
+                except Exception:
+                    pass
+            try:
+                msg = ws.receive_json(poll_timeout=0.35)
+            except (TimeoutError, socket.timeout):
+                continue
+            except Exception:
+                if proc.poll() is not None:
+                    raise RuntimeError('Google sign-in window was closed before completing sign-in.')
+                continue
+            if not isinstance(msg, dict):
+                continue
+            mid = msg.get('id')
+            if mid in cookie_req_ids:
+                cookie_req_ids.discard(mid)
+                cookies = (msg.get('result') or {}).get('cookies') or []
+                for c in cookies:
+                    if not isinstance(c, dict):
+                        continue
+                    if str(c.get('name') or '') == 'oauth_token':
+                        val = str(c.get('value') or '').strip()
+                        if val:
+                            return json.dumps({'oauth_token': val, 'email': ''})
+        raise RuntimeError('Google sign-in timed out.')
+    finally:
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        try:
+            _close_cdp_browser(debugger_addr)
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=2.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        shutil.rmtree(profile_dir, ignore_errors=True)
+
+
+def complete_google_embedded_in_browser(
+    url: str = 'https://accounts.google.com/EmbeddedSetup',
+    title: str = 'LegendX — Sign in with Google',
+    timeout: float = 300.0,
+) -> str:
+    """Open Google EmbeddedSetup locally in Chrome/Edge/Brave/Chromium and capture the `oauth_token` cookie."""
+    candidates = []
+    default_exe = _get_default_browser_exe()
+    if default_exe and _classify_browser(default_exe) == 'chromium':
+        candidates.append(default_exe)
+    chromium_exe = _find_chromium_browser()
+    if chromium_exe and all(os.path.normcase(p) != os.path.normcase(chromium_exe) for p in candidates):
+        candidates.append(chromium_exe)
+    if not candidates:
+        raise RuntimeError(
+            'A Chromium browser (Chrome, Edge, Brave, Opera, or Vivaldi) is required for native Google sign-in.'
+        )
+    last_err = None
+    for exe in candidates:
+        try:
+            return _complete_google_embedded_chromium(exe, url=url, timeout=timeout)
+        except RuntimeError as exc:
+            msg = str(exc).lower()
+            if 'closed before completing' in msg or 'timed out' in msg:
+                raise
+            last_err = exc
+    raise last_err or RuntimeError('Could not open a local browser for Google sign-in.')
