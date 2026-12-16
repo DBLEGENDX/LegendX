@@ -1608,7 +1608,13 @@ class SummonsPage(BasePage):
                 cost = (portal.get('cost') or portal.get('_cost') or '—')
                 if isinstance(cost, dict):
                     amount = cost.get('amount', '?')
-                    currency = 'CC' if cost.get('item_type') == 1 and cost.get('item_id') == 0 else cost.get('label', 'resource')
+                    explicit_label = str(cost.get('label') or '').strip()
+                    if explicit_label:
+                        currency = explicit_label
+                    elif cost.get('item_type') == 1 and cost.get('item_id') == 0:
+                        currency = 'CC'
+                    else:
+                        currency = 'resource'
                     cost = f"{amount} {currency}"
                 end = (portal.get('end') or portal.get('end_date') or portal.get('_endDatetime') or '—')
                 row = self.table.rowCount()
@@ -1662,7 +1668,7 @@ class SummonsPage(BasePage):
             if portal
             else 'Load an account, then refresh the portals.'
         )
-        self._load_banner(portal.get('image_url'))
+        self._load_banner(portal.get('image_url') or portal.get('banner_url'))
 
     def _load_banner(self, url):
         if not url:
@@ -1680,7 +1686,7 @@ class SummonsPage(BasePage):
             return None
         self._banner_url = url
         from PyQt6.QtCore import QUrl
-        from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+        from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
         if not hasattr(self, '_banner_network'):
             self._banner_network = QNetworkAccessManager(self)
         if self._banner_reply is not None:
@@ -1689,7 +1695,7 @@ class SummonsPage(BasePage):
             except RuntimeError:
                 pass
         request = QNetworkRequest(QUrl(url))
-        request.setRawHeader(b'User-Agent', b'DBL/1.0')
+        request.setRawHeader(b'User-Agent', b'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36')
         reply = self._banner_network.get(request)
         self._banner_reply = reply
         self.banner.setText('Loading banner…')
@@ -1698,10 +1704,23 @@ class SummonsPage(BasePage):
                 self._banner_reply = None
                 data = bytes(reply.readAll())
                 pixmap = QPixmap()
-                if reply.error() == 0 and len(data) <= 8388608 and pixmap.loadFromData(data):
+                ok = (reply.error() == QNetworkReply.NetworkError.NoError) and 0 < len(data) <= 8388608
+                loaded = ok and pixmap.loadFromData(data)
+                if ok and not loaded:
+                    # Fallback for .webp when Qt imageformat plugin isn't bundled
+                    try:
+                        import io
+                        from PIL import Image
+                        im = Image.open(io.BytesIO(data)).convert('RGBA')
+                        buf = io.BytesIO()
+                        im.save(buf, format='PNG')
+                        loaded = pixmap.loadFromData(buf.getvalue())
+                    except Exception:
+                        loaded = False
+                if loaded and not pixmap.isNull():
                     self.banner.setPixmap(pixmap.scaled(650, 175, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
                 else:
-                    self.banner.setText('Illustration unavailable — the pack availability comes from DBL.')
+                    self.banner.setText('Illustration unavailable — the pack availability comes from the live server.')
             reply.deleteLater()
 
         reply.finished.connect(complete)

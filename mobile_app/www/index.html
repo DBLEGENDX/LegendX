@@ -1835,22 +1835,27 @@ function renderSummonList() {
   wrap.innerHTML = '';
   state.banners.forEach(b => {
     const gid = Number(b.id || b.gasha_id || 0);
-    const title = b.name || b.title || ('Banner #' + gid);
-    const cost = Number(b.cost || b.multi_cost || 50);
+    const title = b.name || b.title || ('Summon Banner #' + gid);
+    const rawCost = b.cost;
+    const costAmt = (rawCost && typeof rawCost === 'object') ? Number(rawCost.amount || 0) : Number(rawCost || b.multi_cost || 50);
+    const costLbl = (rawCost && typeof rawCost === 'object' && rawCost.label)
+      ? String(rawCost.label)
+      : (state.game === 'dokkan' ? 'DS' : 'CC');
+    const imgUrl = b.banner_url || b.image_url || '';
     const div = document.createElement('div');
     div.className = 'banner-card';
-    if (b.banner_url) {
+    if (imgUrl) {
       const im = document.createElement('img');
       im.className = 'banner-img';
-      loadPinnedImg(im, '/api/assets/banner?url=' + encodeURIComponent(b.banner_url));
+      loadPinnedImg(im, '/api/assets/banner?url=' + encodeURIComponent(imgUrl));
       div.appendChild(im);
     }
     const body = document.createElement('div');
     body.className = 'banner-body';
     body.innerHTML = `
       <div style="font-size:15px;font-weight:800;margin-bottom:4px;">${esc(title)}</div>
-      <div class="sub" style="margin-bottom:10px;">ID #${gid} &bull; Multi Cost: ${cost}</div>
-      <button class="btn sm" onclick="confirmSummon(${gid}, '${esc(title)}', ${cost})">Summon x1 Multi</button>
+      <div class="sub" style="margin-bottom:10px;">ID #${gid} &bull; Cost: ${costAmt} ${esc(costLbl)}</div>
+      <button class="btn sm" onclick="confirmSummon(${gid}, '${esc(title)}', ${costAmt})">Summon x1</button>
     `;
     div.appendChild(body);
     wrap.appendChild(div);
