@@ -456,8 +456,18 @@ class AccountsPage(BasePage):
         import_button.clicked.connect(self._import_bandai)
         self._busy_sensitive.append(import_button)
         self.bandai_import_button = import_button
+        self.google_import_button = ActionButton('Import with Google (GB / JP)', 'bandai', accent=True)
+        self.google_import_button.clicked.connect(self._import_google)
+        self.google_import_button.hide()
+        self._busy_sensitive.append(self.google_import_button)
+        self.google_link_button = self.bind_action(ActionButton('Link loaded account to Google', 'link'), 'link_google')
+        self.google_link_button.hide()
+        self.google_unlink_button = ActionButton('Unlink Google from loaded account', 'stop')
+        self.google_unlink_button.clicked.connect(self._unlink_google)
+        self.google_unlink_button.hide()
+        self._busy_sensitive.append(self.google_unlink_button)
         self.link_button = self.bind_action(ActionButton('Link loaded account', 'link'), 'link_bandai')
-        self.dokkan_import_button = ActionButton('Import from LDPlayer 14', 'bandai', accent=True)
+        self.dokkan_import_button = ActionButton('Import from LDPlayer 14', 'bandai')
         self.dokkan_import_button.clicked.connect(
             lambda: self.action_requested.emit('dokkan_import_emulator', {})
         )
@@ -471,6 +481,9 @@ class AccountsPage(BasePage):
         bandai_form.addRow('Region', self.bandai_region)
         bandai_form.addRow('Platform', self.bandai_platform)
         bandai_form.addRow(import_button)
+        bandai_form.addRow(self.google_import_button)
+        bandai_form.addRow(self.google_link_button)
+        bandai_form.addRow(self.google_unlink_button)
         bandai_form.addRow(self.dokkan_import_button)
         bandai_form.addRow(self.link_button)
         bandai_form.addRow(self.dokkan_guide_button)
@@ -569,29 +582,43 @@ class AccountsPage(BasePage):
         if is_dokkan:
             import sys as _sys
             emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
-            self.bandai_box.setTitle(f'Import & Link ({emu_label} — Global / JP / iOS / Android)')
+            self.bandai_box.setTitle('Google Sign-In & Emulator Transfer (GB / JP)')
             self.bandai_guide.setText(
-                f'• Import: Sign into your phone account inside {emu_label} (Google / Bandai ID), then click Import.\n'
-                f'• Link: Select a save on the left and click Link to inject it into {emu_label} headlessly.'
+                '• Google Import: Enter a save name, pick Region (Global/JP) & Platform, then sign in with Google directly (no emulator needed!).\n'
+                '• Google Link / Unlink: Load a Dokkan save on the left, then link or unlink it directly with Google.\n'
+                f'• Emulator ({emu_label}): You can also pull/push saves via {emu_label} below.'
             )
+            self.google_import_button.show()
+            self.google_link_button.show()
+            self.google_unlink_button.show()
             self.dokkan_import_button.setText(f'Import from {emu_label}')
             self.dokkan_import_button.show()
             self.link_button.setText(f'Link loaded account ({emu_label})')
             self.dokkan_guide_button.setText(f'{emu_label} Setup Guide')
             self.dokkan_guide_button.show()
-            for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):
-                self.bandai_form.setRowVisible(w, False)
+            for w in (self.bandai_name, self.bandai_region, self.bandai_platform):
+                self.bandai_form.setRowVisible(w, True)
+            self.bandai_form.setRowVisible(self.bandai_import_button, False)
+            self.bandai_form.setRowVisible(self.google_import_button, True)
+            self.bandai_form.setRowVisible(self.google_link_button, True)
+            self.bandai_form.setRowVisible(self.google_unlink_button, True)
         else:
             self.bandai_box.setTitle('Bandai ID (Import or Link Your Own Account)')
             self.bandai_guide.setText(
                 '• Import: Enter a new save name, pick your account\'s exact Region & Platform, then sign in locally.\n'
                 '• Link: Load a save from the left first, then click Link to bind it to a Bandai Namco ID.'
             )
+            self.google_import_button.hide()
+            self.google_link_button.hide()
+            self.google_unlink_button.hide()
             self.dokkan_import_button.hide()
             self.link_button.setText('Link loaded account')
             self.dokkan_guide_button.hide()
             for w in (self.bandai_name, self.bandai_region, self.bandai_platform, self.bandai_import_button):
                 self.bandai_form.setRowVisible(w, True)
+            self.bandai_form.setRowVisible(self.google_import_button, False)
+            self.bandai_form.setRowVisible(self.google_link_button, False)
+            self.bandai_form.setRowVisible(self.google_unlink_button, False)
 
     def _create_fresh(self):
         if self._busy:
@@ -623,6 +650,30 @@ class AccountsPage(BasePage):
         if answer != QMessageBox.StandardButton.Yes or self._busy:
             return None
         self.action_requested.emit('login_bandai', {'save_name': save_name, 'region': self.bandai_region.currentData(), 'platform': self.bandai_platform.currentData(), 'code': None})
+
+    def _import_google(self):
+        if self._busy:
+            return None
+        save_name = self._valid_name(self.bandai_name)
+        if not save_name:
+            return self.show_error(self, 'Enter a valid save name (letters and numbers only) first.')
+        reg = self.bandai_region.currentData() or 'gb'
+        plat = self.bandai_platform.currentData() or 'ios'
+        self.action_requested.emit('login_google', {'save_name': save_name, 'region': reg, 'platform': plat})
+
+    def _unlink_google(self):
+        if self._busy:
+            return None
+        answer = QMessageBox.warning(
+            self,
+            'Unlink Google Account',
+            'Are you sure you want to unlink Google from the currently loaded Dokkan Battle account?\n\n'
+            'Keep your local save file safe — after unlinking, you can only access this account via your save file or another link.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes and not self._busy:
+            self.action_requested.emit('unlink_google', {})
 
     def _open_saves_folder(self):
         from . import local_saves as _local_saves

@@ -336,6 +336,11 @@ class CloudController(QObject):
                 'info',
                 'Opening Bandai Namco ID login locally on your PC — sign in to connect your account…',
             )
+        elif kind == 'google_oauth':
+            self.log_message.emit(
+                'info',
+                'Opening Google Sign-In locally on your PC — sign in to connect your Dokkan account…',
+            )
         elif browser_challenge._is_dokkan_captcha_url(url):
             if browser_challenge._find_chromium_browser():
                 self.log_message.emit('info', 'Opening Dokkan CAPTCHA window — complete the puzzle to verify automatically…')
@@ -362,6 +367,13 @@ class CloudController(QObject):
                     )
                     if not token:
                         err = 'Bandai Namco login timed out or was cancelled.'
+                elif kind == 'google_oauth':
+                    red_pref = str(ev.get('redirect_prefix') or '').strip()
+                    token = browser_challenge.complete_google_oauth_in_browser(
+                        url, redirect_prefix=red_pref, title=title, timeout=300.0
+                    )
+                    if not token:
+                        err = 'Google sign-in timed out or was cancelled.'
                 else:
                     token = browser_challenge.complete_captcha_in_browser(url, timeout=300.0)
                     if not token:
@@ -374,13 +386,18 @@ class CloudController(QObject):
                         'success',
                         'Bandai Namco authorization captured locally! Finishing setup…',
                     )
+                elif kind == 'google_oauth':
+                    self.log_message.emit(
+                        'success',
+                        'Google authorization captured locally! Finishing Dokkan setup…',
+                    )
                 else:
                     self.log_message.emit('success', 'Captcha verified! Sending token to LegendX Cloud…')
             else:
                 default_warn = (
                     'Bandai Namco login was not completed.'
                     if kind == 'bandai_oauth'
-                    else 'Captcha was not completed.'
+                    else ('Google sign-in was not completed.' if kind == 'google_oauth' else 'Captcha was not completed.')
                 )
                 self.log_message.emit('warning', err or default_warn)
             self._post_async('/api/engine/challenge-response', {'challenge_id': cid, 'token': token, 'error': err})
@@ -533,7 +550,7 @@ class CloudController(QObject):
                     self.log_message.emit('info', f'Auto-paired Raid/Co-Op partner for Full Farm: "{chosen_partner}"{cc_note}')
                 except Exception:
                     pass
-        elif send_action == 'login_bandai':
+        elif send_action in ('login_bandai', 'login_google'):
             save_name = str(data.get('save_name') or '').strip()
             existing = {
                 str(entry.get('name') or '').strip().lower()
@@ -541,7 +558,7 @@ class CloudController(QObject):
             }
             if save_name and save_name.lower() in existing:
                 self.action_failed.emit(
-                    'login_bandai',
+                    send_action,
                     f"Save '{save_name}' already exists in your local saves folder. Choose a different name.",
                 )
                 return
@@ -564,6 +581,7 @@ class CloudController(QObject):
             }
         if send_action in (
             'create_fresh_account', 'login_bandai', 'link_bandai',
+            'login_google', 'link_google', 'unlink_google',
             'load_account', 'load_ecd_bytes', 'load_ecd_file',
             'run_all_farm', 'run_story', 'run_events',
             'run_boss_rush', 'run_auto_missions', 'automissions', 'run_stage_repeated',

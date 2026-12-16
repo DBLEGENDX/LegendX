@@ -1629,3 +1629,186 @@ def complete_bandai_oauth_in_browser(
                 raise
             last_startup_err = exc
     raise last_startup_err or RuntimeError('Could not open a local browser for Bandai Namco login.')
+
+
+def _extract_google_callback_code(value: str, redirect_prefix: str = '') -> str:
+    """Extract OAuth2 authorization code from a com.googleusercontent.apps.<id>:/oauth2callback?code=... URL."""
+    raw = str(value or '').strip()
+    if not raw:
+        return ''
+    low = raw.lower()
+    pref = str(redirect_prefix or 'com.googleusercontent.apps.').strip().lower()
+    if pref and pref not in low:
+        return ''
+    if 'code=' not in low:
+        return ''
+    parsed = urlparse(raw)
+    query = parse_qs(parsed.query)
+    vals = query.get('code') or ()
+    if vals and vals[0].strip():
+        return unquote(vals[0].strip())
+    m = re.search(r'[?&]code=([^&\s"\'<>]+)', raw)
+    if m:
+        return unquote(m.group(1).strip())
+    return ''
+
+
+def _extract_google_code_from_cdp_message(message, redirect_prefix: str = '') -> str:
+    if not isinstance(message, dict):
+        return ''
+    params = message.get('params') or {}
+    if not isinstance(params, dict):
+        return ''
+    candidates = [params.get('documentURL'), params.get('url')]
+    for container_name in ('request', 'response', 'redirectResponse', 'frame'):
+        container = params.get(container_name)
+        if isinstance(container, dict):
+            candidates.append(container.get('url'))
+            hdrs = container.get('headers')
+            if isinstance(hdrs, dict):
+                for hk, hv in hdrs.items():
+                    if str(hk).lower() == 'location' and isinstance(hv, str):
+                        candidates.append(hv)
+    hdrs_top = params.get('headers')
+    if isinstance(hdrs_top, dict):
+        for hk, hv in hdrs_top.items():
+            if str(hk).lower() == 'location' and isinstance(hv, str):
+                candidates.append(hv)
+    for cand in candidates:
+        if isinstance(cand, str):
+            code = _extract_google_callback_code(cand, redirect_prefix=redirect_prefix)
+            if code:
+                return code
+    return ''
+
+
+def _complete_google_oauth_chromium(
+    browser_exe: str,
+    url: str,
+    redirect_prefix: str = '',
+    timeout: float = 300.0,
+) -> str:
+    debug_port = _find_free_port()
+    profile_dir = tempfile.mkdtemp(prefix='legendx_google_')
+    cmd = [
+        browser_exe,
+        f'--remote-debugging-port={debug_port}',
+        '--remote-allow-origins=*',
+        f'--user-data-dir={profile_dir}',
+        '--lang=en-US',
+        '--window-size=520,760',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-extensions',
+        '--disable-sync',
+        '--disable-background-networking',
+        '--disable-background-mode',
+        '--disable-blink-features=AutomationControlled',
+        '--disable-features=msEdgeSidebarV2,EdgePreloadNewTabPage',
+        'about:blank',
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    debugger_addr = f'127.0.0.1:{debug_port}'
+    ws = None
+    try:
+        # Wait for DevTools target
+        ws_url = ''
+        t_start = time.monotonic()
+        while (time.monotonic() - t_start) < 15.0:
+            try:
+                with urlopen(f'http://{debugger_addr}/json', timeout=2.0) as resp:
+                    targets = json.loads(resp.read().decode('utf-8', 'replace'))
+                for t in targets:
+                    if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl'):
+                        ws_url = str(t['webSocketDebuggerUrl'])
+                        break
+                if ws_url:
+                    break
+            except Exception:
+                time.sleep(0.2)
+        if not ws_url:
+            raise RuntimeError('Could not connect to browser DevTools for Google sign-in.')
+
+        ws = _RawWebSocket(ws_url, timeout=1.0)
+        seq = [1]
+
+        def _send(method, params=None):
+            mid = seq[0]
+            seq[0] += 1
+            ws.send_json({'id': mid, 'method': method, 'params': params or {}})
+
+        _send('Page.enable')
+        _send('Network.enable')
+        _send('Page.navigate', {'url': str(url)})
+        try:
+            _send('Page.bringToFront', {})
+        except Exception:
+            pass
+
+        deadline = time.monotonic() + float(timeout)
+        while time.monotonic() < deadline:
+            if proc.poll() is not None and not _devtools_alive(debugger_addr):
+                raise RuntimeError('Google sign-in window was closed before completing sign-in.')
+            try:
+                msg = ws.receive_json(poll_timeout=0.4)
+            except (TimeoutError, socket.timeout):
+                continue
+            except Exception:
+                if proc.poll() is not None:
+                    raise RuntimeError('Google sign-in window was closed before completing sign-in.')
+                continue
+            if not isinstance(msg, dict):
+                continue
+            code = _extract_google_code_from_cdp_message(msg, redirect_prefix=redirect_prefix)
+            if code:
+                return code
+        raise RuntimeError('Google sign-in timed out.')
+    finally:
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        try:
+            _close_cdp_browser(debugger_addr)
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=2.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        shutil.rmtree(profile_dir, ignore_errors=True)
+
+
+def complete_google_oauth_in_browser(
+    url: str,
+    redirect_prefix: str = '',
+    title: str = 'LegendX — Sign in with Google',
+    timeout: float = 300.0,
+) -> str:
+    """Open Google OAuth2 locally in Chrome/Edge/Brave/Chromium and capture the custom-scheme callback code."""
+    candidates = []
+    default_exe = _get_default_browser_exe()
+    if default_exe and _classify_browser(default_exe) == 'chromium':
+        candidates.append(default_exe)
+    chromium_exe = _find_chromium_browser()
+    if chromium_exe and all(os.path.normcase(p) != os.path.normcase(chromium_exe) for p in candidates):
+        candidates.append(chromium_exe)
+    if not candidates:
+        raise RuntimeError(
+            'A Chromium browser (Chrome, Edge, Brave, Opera, or Vivaldi) is required for native Google sign-in.'
+        )
+    last_err = None
+    for exe in candidates:
+        try:
+            return _complete_google_oauth_chromium(exe, url, redirect_prefix=redirect_prefix, timeout=timeout)
+        except RuntimeError as exc:
+            msg = str(exc).lower()
+            if 'closed before completing' in msg or 'timed out' in msg:
+                raise
+            last_err = exc
+    raise last_err or RuntimeError('Could not open a local browser for Google sign-in.')

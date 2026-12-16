@@ -99,7 +99,7 @@ class MainWindow(QMainWindow):
     switch_game_requested = pyqtSignal()
     subscription_info_requested = pyqtSignal()
     FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_events', 'run_stage_repeated', 'run_story'}
-    ACCOUNT_LOAD_ACTIONS = frozenset({'create_fresh_account', 'load_account', 'load_ecd_file', 'login_bandai'})
+    ACCOUNT_LOAD_ACTIONS = frozenset({'create_fresh_account', 'load_account', 'load_ecd_file', 'login_bandai', 'login_google'})
     # (internal key, icon, page class, translation key)
     PAGE_DEFINITIONS = (('home', 'home', HomePage, 'nav.home'), ('accounts', 'account', AccountsPage, 'nav.accounts'), ('farm', 'farm', FarmPage, 'nav.farm'), ('multifarm', 'farm', MultiFarmPage, 'nav.multifarm'), ('missions', 'mission', MissionsPage, 'nav.missions'), ('teams', 'team', VisualTeamsPage, 'nav.teams'), ('summons', 'summon', SummonsPage, 'nav.summons'), ('settings', 'settings', SettingsPage, 'nav.settings'))
     LANGUAGE_ORDER = ('en', 'fr', 'it', 'es')
@@ -971,6 +971,10 @@ class MainWindow(QMainWindow):
             return None
         if action == 'link_bandai':
             self.pages['accounts'].bandai_status.setText('Linking the account to Bandai ID…')
+        if action == 'link_google':
+            self.pages['accounts'].bandai_status.setText('Opening Google Sign-In to link this Dokkan account…')
+        if action == 'unlink_google':
+            self.pages['accounts'].bandai_status.setText('Unlinking Google from this Dokkan account…')
         if action == 'autotraining' and visual is not None:
             visual.training_status.setText('Reading the box and training items…')
         if action == 'list_summon_portals':
@@ -1060,6 +1064,18 @@ class MainWindow(QMainWindow):
             message = 'Account linked to Bandai ID — confirmed by DBL.' if result is True else 'Bandai ID link not confirmed. Check the log for the reason.'
             self.pages['accounts'].bandai_status.setText(message)
             self._on_log_message('success' if result is True else 'warning', message)
+            self._summary_refresh_requested = False
+        elif action == 'link_google':
+            ok = bool(result is True or (isinstance(result, dict) and result.get('linked')))
+            message = 'Dokkan account linked to Google successfully!' if ok else 'Google link not confirmed. Check the log.'
+            self.pages['accounts'].bandai_status.setText(message)
+            self._on_log_message('success' if ok else 'warning', message)
+            self._summary_refresh_requested = False
+        elif action == 'unlink_google':
+            ok = bool(result is True or (isinstance(result, dict) and result.get('unlinked')))
+            message = 'Dokkan account unlinked from Google successfully!' if ok else 'Google unlink not confirmed. Check the log.'
+            self.pages['accounts'].bandai_status.setText(message)
+            self._on_log_message('success' if ok else 'warning', message)
             self._summary_refresh_requested = False
         elif action == 'list_teams':
             self.pages['teams'].set_teams(result)
@@ -1155,6 +1171,9 @@ class MainWindow(QMainWindow):
         if action == 'link_bandai':
             self.pages['accounts'].bandai_status.setText('Bandai ID link not confirmed: {}'.format((message or 'see the log')))
             self._summary_refresh_requested = False
+        if action in ('link_google', 'unlink_google'):
+            self.pages['accounts'].bandai_status.setText('Google action failed: {}'.format((message or 'see the log')))
+            self._summary_refresh_requested = False
         if action == 'autotraining':
             if visual is not None:
                 visual.training_status.setText('Training stopped: {}'.format((message or 'see the log')))
@@ -1190,6 +1209,7 @@ class MainWindow(QMainWindow):
         user_account_actions = self.FARM_ACTIONS | {
             'accept_all_gifts', 'accept_all_missions', 'auto_build_team',
             'autotraining', 'build_team', 'execute_summons', 'link_bandai',
+            'link_google', 'unlink_google',
         }
         if 'no account loaded' in err_text.lower():
             if action in user_account_actions:
