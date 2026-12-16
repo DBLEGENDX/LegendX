@@ -787,9 +787,12 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
     required init?(coder: NSCoder) {{ fatalError("init(coder:) not supported") }}
 
     private var isBandai: Bool {{ kind.lowercased() == "bandai_oauth" }}
+    private var isGoogleOAuth: Bool {{ kind.lowercased() == "google_oauth" }}
+    private var isGoogleEmbedded: Bool {{ kind.lowercased() == "google_embedded" }}
     private var isDokkan: Bool {{
+        if isGoogleOAuth || isGoogleEmbedded {{ return false }}
         let l = challengeUrl.lowercased()
-        return l.contains("aktsk.com") || l.contains("captcha_session_key=")
+        return l.contains("aktsk.com") || l.contains("captcha_session_key=") || l.contains("k-id.com")
     }}
 
     override func viewDidLoad() {{
@@ -801,7 +804,7 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         header.translatesAutoresizingMaskIntoConstraints = false
 
         let titleLbl = UILabel()
-        titleLbl.text = isBandai ? "Bandai Namco Sign In" : (isDokkan ? "Dokkan Verification" : "Verification")
+        titleLbl.text = isBandai ? "Bandai Namco Sign In" : ((isGoogleOAuth || isGoogleEmbedded) ? "Google Sign In" : (isDokkan ? "Dokkan Verification" : "Verification"))
         titleLbl.font = .systemFont(ofSize: 16, weight: .bold)
         titleLbl.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
         titleLbl.translatesAutoresizingMaskIntoConstraints = false
@@ -830,7 +833,7 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         header.addSubview(sep)
 
         let wcfg = WKWebViewConfiguration()
-        wcfg.websiteDataStore = .default()
+        wcfg.websiteDataStore = (isGoogleOAuth || isGoogleEmbedded) ? .nonPersistent() : .default()
         wcfg.userContentController.add(self, name: "NativeCap")
         webView = WKWebView(frame: .zero, configuration: wcfg)
         webView.navigationDelegate = self
@@ -838,6 +841,8 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         webView.translatesAutoresizingMaskIntoConstraints = false
         if isBandai {{
             webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_12 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+        }} else if isGoogleOAuth || isGoogleEmbedded {{
+            webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
         }}
 
         view.addSubview(header)
@@ -878,6 +883,12 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
                     self?.pollDokkanPage()
                 }}
             }}
+        }} else if isGoogleEmbedded {{
+            dokkanTimer = Timer.scheduledTimer(withTimeInterval: 0.50, repeats: true) {{ [weak self] _ in
+                Task {{ @MainActor in
+                    self?.pollGoogleEmbeddedCookie()
+                }}
+            }}
         }}
     }}
 
@@ -911,6 +922,35 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
         return ""
     }}
 
+    private func extractGoogleOAuthCode(from url: String) -> String {{
+        let low = url.lowercased()
+        guard low.contains("oauth2callback") || low.contains("com.googleusercontent.apps.") else {{ return "" }}
+        if let comps = URLComponents(string: url),
+           let code = comps.queryItems?.first(where: {{ $0.name == "code" }})?.value,
+           !code.isEmpty {{
+            return code
+        }}
+        return ""
+    }}
+
+    private func pollGoogleEmbeddedCookie() {{
+        guard !resolved else {{ return }}
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies {{ [weak self] cookies in
+            guard let self = self, !self.resolved else {{ return }}
+            for c in cookies {{
+                if c.name == "oauth_token", !c.value.isEmpty {{
+                    if let data = try? JSONSerialization.data(withJSONObject: ["oauth_token": c.value, "email": ""]),
+                       let jsonStr = String(data: data, encoding: .utf8) {{
+                        Task {{ @MainActor in
+                            self.finish(token: jsonStr, error: "")
+                        }}
+                    }}
+                    return
+                }}
+            }}
+        }}
+    }}
+
     private func pollDokkanPage() {{
         guard !resolved else {{ return }}
         webView.evaluateJavaScript("(document.body && (document.body.innerText || document.body.textContent)) || ''") {{ [weak self] val, _ in
@@ -942,6 +982,23 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
                 return
             }}
         }}
+        if isGoogleOAuth {{
+            let gcode = extractGoogleOAuthCode(from: u)
+            if !gcode.isEmpty {{
+                finish(token: gcode, error: "")
+                decisionHandler(.cancel)
+                return
+            }}
+        }}
+        if u.lowercased().contains("kid-agegate://") {{
+            var sid = ""
+            if let comps = URLComponents(string: u) {{
+                sid = comps.queryItems?.first(where: {{ $0.name == "sessionId" || $0.name == "session_id" }})?.value ?? ""
+            }}
+            finish(token: sid.isEmpty ? "solved" : "kid_session:\\(sid)", error: "")
+            decisionHandler(.cancel)
+            return
+        }}
         if u.hasPrefix("unity:") {{
             finish(token: String(u.dropFirst(6)), error: "")
             decisionHandler(.cancel)
@@ -966,6 +1023,13 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
             if !code.isEmpty {{
                 finish(token: code, error: "")
             }}
+        }} else if isGoogleOAuth {{
+            let gcode = extractGoogleOAuthCode(from: cur)
+            if !gcode.isEmpty {{
+                finish(token: gcode, error: "")
+            }}
+        }} else if isGoogleEmbedded {{
+            pollGoogleEmbeddedCookie()
         }} else if !isDokkan {{
             let js = "(function(){{var a=document.querySelector('a[href^=\\"unity:\\"]');if(a){{window.webkit.messageHandlers.NativeCap.postMessage(a.href);return;}}var t=document.body?(document.body.innerText||''):'';var m=t.match(/unity:[A-Za-z0-9+\\\\/=\\\\-_]+/);if(m)window.webkit.messageHandlers.NativeCap.postMessage(m[0]);}})();"
             webView.evaluateJavaScript(js, completionHandler: nil)

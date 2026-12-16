@@ -864,10 +864,46 @@ public class MainActivity extends BridgeActivity {{
         }});
     }}
 
+    private static String extractGoogleOAuthCode(String u) {{
+        if (u == null) return "";
+        String low = u.toLowerCase();
+        if (!low.contains("oauth2callback") && !low.contains("com.googleusercontent.apps.")) return "";
+        try {{
+            android.net.Uri parsed = android.net.Uri.parse(u);
+            String c = parsed.getQueryParameter("code");
+            if (c != null && !c.trim().isEmpty()) return c.trim();
+        }} catch (Exception ignored) {{}}
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]code=([^&#]+)").matcher(u);
+        if (m.find()) {{
+            try {{ return java.net.URLDecoder.decode(m.group(1), "UTF-8").trim(); }} catch (Exception ignored) {{ return m.group(1).trim(); }}
+        }}
+        return "";
+    }}
+
+    private static String extractGoogleEmbeddedCookie() {{
+        try {{
+            CookieManager cm = CookieManager.getInstance();
+            for (String domain : new String[] {{ "https://accounts.google.com", "https://accounts.google.com/EmbeddedSetup", "https://google.com" }}) {{
+                String raw = cm.getCookie(domain);
+                if (raw == null || raw.isEmpty()) continue;
+                for (String part : raw.split(";")) {{
+                    String s = part.trim();
+                    if (s.startsWith("oauth_token=")) {{
+                        String v = s.substring("oauth_token=".length()).trim();
+                        if (!v.isEmpty()) return v;
+                    }}
+                }}
+            }}
+        }} catch (Exception ignored) {{}}
+        return "";
+    }}
+
     private void openNativeChallengeDialog(String cid, String url, String kind) {{
         mainHandler.post(() -> {{
             final boolean isBandai = "bandai_oauth".equalsIgnoreCase(kind);
-            final boolean isDokkan = url.toLowerCase().contains("aktsk.com") || url.toLowerCase().contains("captcha_session_key=") || url.toLowerCase().contains("k-id.com");
+            final boolean isGoogleOAuth = "google_oauth".equalsIgnoreCase(kind);
+            final boolean isGoogleEmbedded = "google_embedded".equalsIgnoreCase(kind);
+            final boolean isDokkan = !isGoogleOAuth && !isGoogleEmbedded && (url.toLowerCase().contains("aktsk.com") || url.toLowerCase().contains("captcha_session_key=") || url.toLowerCase().contains("k-id.com"));
             final AtomicBoolean resolved = new AtomicBoolean(false);
             final Dialog dlg = new Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen);
 
@@ -877,7 +913,9 @@ public class MainActivity extends BridgeActivity {{
             TextView bar = new TextView(MainActivity.this);
             bar.setText(isBandai
                 ? "  Bandai Namco ID — Sign in to link/import (auto-closes)"
-                : (isDokkan ? "  Dokkan CAPTCHA — Complete puzzle (auto-closes)" : "  Verification — Complete CAPTCHA (auto-closes)"));
+                : ((isGoogleOAuth || isGoogleEmbedded)
+                    ? "  Google Sign-In — Sign in to connect your account (auto-closes)"
+                    : (isDokkan ? "  Dokkan CAPTCHA — Complete puzzle (auto-closes)" : "  Verification — Complete CAPTCHA (auto-closes)")));
             bar.setTextSize(14);
             bar.setPadding(24, 28, 24, 24);
             bar.setBackgroundColor(0xFF0C0E12);
@@ -892,9 +930,14 @@ public class MainActivity extends BridgeActivity {{
             ws.setLoadWithOverviewMode(true);
             if (isBandai) {{
                 ws.setUserAgentString(BANDAI_UA);
+            }} else if (isGoogleOAuth || isGoogleEmbedded) {{
+                ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
             }}
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
+            if (isGoogleEmbedded) {{
+                try {{ CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }} catch (Exception ignored) {{}}
+            }}
 
             final Runnable finishWith = new Runnable() {{
                 @Override public void run() {{
@@ -926,6 +969,16 @@ public class MainActivity extends BridgeActivity {{
                             if (resolved.compareAndSet(false, true)) {{
                                 mainHandler.post(finishWith);
                                 emitChallengeResult(cid, code, "");
+                            }}
+                            return true;
+                        }}
+                    }}
+                    if (isGoogleOAuth) {{
+                        String gcode = extractGoogleOAuthCode(u);
+                        if (!gcode.isEmpty()) {{
+                            if (resolved.compareAndSet(false, true)) {{
+                                mainHandler.post(finishWith);
+                                emitChallengeResult(cid, gcode, "");
                             }}
                             return true;
                         }}
@@ -965,12 +1018,44 @@ public class MainActivity extends BridgeActivity {{
                             emitChallengeResult(cid, code, "");
                             return;
                         }}
+                    }} else if (isGoogleOAuth) {{
+                        String gcode = extractGoogleOAuthCode(loadedUrl);
+                        if (!gcode.isEmpty() && resolved.compareAndSet(false, true)) {{
+                            mainHandler.post(finishWith);
+                            emitChallengeResult(cid, gcode, "");
+                            return;
+                        }}
+                    }} else if (isGoogleEmbedded) {{
+                        String tok = extractGoogleEmbeddedCookie();
+                        if (!tok.isEmpty() && resolved.compareAndSet(false, true)) {{
+                            mainHandler.post(finishWith);
+                            emitChallengeResult(cid, "{{\\"oauth_token\\":" + JSONObject.quote(tok) + ",\\"email\\":\\"\\"}}", "");
+                            return;
+                        }}
                     }} else if (!isDokkan) {{
                         String scanJs = "(function(){{var a=document.querySelector('a[href^=\\"unity:\\"]');if(a){{NativeCap.report(a.href);return;}}var t=document.body?(document.body.innerText||''):'';var m=t.match(/unity:[A-Za-z0-9+\\\\/=\\\\-_]+/);if(m)NativeCap.report(m[0]);}})();";
                         view.evaluateJavascript(scanJs, null);
                     }}
                 }}
             }});
+
+            if (isGoogleEmbedded) {{
+                final Runnable pollGoogleCookie = new Runnable() {{
+                    @Override public void run() {{
+                        if (resolved.get() || !dlg.isShowing()) return;
+                        String tok = extractGoogleEmbeddedCookie();
+                        if (!tok.isEmpty()) {{
+                            if (resolved.compareAndSet(false, true)) {{
+                                mainHandler.post(finishWith);
+                                emitChallengeResult(cid, "{{\\"oauth_token\\":" + JSONObject.quote(tok) + ",\\"email\\":\\"\\"}}", "");
+                            }}
+                        }} else {{
+                            mainHandler.postDelayed(this, 500);
+                        }}
+                    }}
+                }};
+                mainHandler.postDelayed(pollGoogleCookie, 800);
+            }}
 
             if (isDokkan) {{
                 final Runnable pollDokkan = new Runnable() {{

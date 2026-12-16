@@ -1327,13 +1327,19 @@ function handleEngineEvent(ev) {
   } else if (t === 'action_finished') {
     const a = ev.action;
     const r = ev.result;
-    if (a === 'account_summary' || a === 'load_account' || a === 'create_fresh_account' || a === 'login_bandai' || a === 'load_ecd_bytes') {
-      if (a === 'create_fresh_account' || a === 'login_bandai' || a === 'load_account') {
+    if (a === 'account_summary' || a === 'load_account' || a === 'create_fresh_account' || a === 'login_bandai' || a === 'login_google' || a === 'load_ecd_bytes') {
+      if (a === 'create_fresh_account' || a === 'login_bandai' || a === 'login_google' || a === 'load_account') {
         refreshAccountSummary(false);
       }
       if (r && typeof r === 'object' && ('cc' in r || 'stones' in r || 'loaded' in r)) {
         applySummary(r);
       }
+    } else if (a === 'link_google') {
+      const ok = Boolean(r === true || (r && r.linked));
+      toast(ok ? 'Account linked to Google!' : 'Google link not confirmed');
+    } else if (a === 'unlink_google') {
+      const ok = Boolean(r === true || (r && r.unlinked));
+      toast(ok ? 'Account unlinked from Google!' : 'Google unlink not confirmed');
     } else if (a === 'unload_account') {
       state.loadedSave = '';
       applySummary({ loaded: false });
@@ -1421,11 +1427,13 @@ function renderSaves() {
 }
 
 function openSaveMenu(name) {
+  const isDokkan = state.game === 'dokkan';
   openSheet(`
     <div style="font-size:18px;font-weight:900;margin-bottom:14px;">${esc(name)}</div>
     <button class="btn" style="margin-bottom:8px;" onclick="closeSheet();loadSave('${esc(name)}')">Load This Account</button>
     <button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();exportSave('${esc(name)}')">Save / Share File</button>
-    <button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();linkBandaiFor('${esc(name)}')">Link to Bandai Namco ID</button>
+    <button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();linkGoogleFor('${esc(name)}')">Link to Google</button>
+    ${isDokkan ? `<button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();unlinkGoogleFor('${esc(name)}')">Unlink Google</button>` : `<button class="btn ghost" style="margin-bottom:8px;" onclick="closeSheet();linkBandaiFor('${esc(name)}')">Link to Bandai Namco ID</button>`}
     <button class="btn danger" onclick="confirmDeleteSave('${esc(name)}')">Delete Save</button>
   `);
 }
@@ -1460,9 +1468,10 @@ function openAddAccountSheet() {
   openSheet(`
     <div style="font-size:18px;font-weight:900;margin-bottom:10px;">Add ${isDokkan ? 'Dokkan' : 'Legends'} Account</div>
     <div class="seg">
-      <button id="addTabNew" class="active" onclick="switchAddTab('new')">Create New</button>
-      <button id="addTabImp" onclick="switchAddTab('import')">Import File</button>
-      <button id="addTabBn" onclick="switchAddTab('bandai')">Bandai ID</button>
+      <button id="addTabNew" class="active" onclick="switchAddTab('new')">New</button>
+      <button id="addTabGgl" onclick="switchAddTab('google')">Google</button>
+      ${isDokkan ? '' : '<button id="addTabBn" onclick="switchAddTab(\'bandai\')">Bandai ID</button>'}
+      <button id="addTabImp" onclick="switchAddTab('import')">File</button>
     </div>
 
     <div id="addPanelNew">
@@ -1470,6 +1479,14 @@ function openAddAccountSheet() {
       ${regionHtml}
       <div class="field"><label>Platform</label><select id="naPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
       <button class="btn" onclick="submitCreateAccount()">Create Account</button>
+    </div>
+
+    <div id="addPanelGgl" style="display:none;">
+      <div class="sub" style="margin-bottom:10px;">Opens in-app Google Sign-In to import your ${isDokkan ? 'Dokkan (Global / JP)' : 'DB Legends (Global / JP)'} account directly onto your phone.</div>
+      <div class="field"><label>Save Name</label><input id="gglName" class="inp" placeholder="google_main" autocapitalize="none" /></div>
+      <div class="field"><label>Region</label><select id="gglReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
+      <div class="field"><label>Platform</label><select id="gglPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <button class="btn" onclick="submitGoogleLogin()">Sign In with Google</button>
     </div>
 
     <div id="addPanelImp" style="display:none;">
@@ -1490,12 +1507,40 @@ function openAddAccountSheet() {
 }
 
 function switchAddTab(tab) {
-  document.getElementById('addTabNew').classList.toggle('active', tab === 'new');
-  document.getElementById('addTabImp').classList.toggle('active', tab === 'import');
-  document.getElementById('addTabBn').classList.toggle('active', tab === 'bandai');
-  document.getElementById('addPanelNew').style.display = tab === 'new' ? 'block' : 'none';
-  document.getElementById('addPanelImp').style.display = tab === 'import' ? 'block' : 'none';
-  document.getElementById('addPanelBn').style.display = tab === 'bandai' ? 'block' : 'none';
+  const toggle = (id, on) => { const el = document.getElementById(id); if (el) el.classList.toggle('active', on); };
+  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? 'block' : 'none'; };
+  toggle('addTabNew', tab === 'new');
+  toggle('addTabGgl', tab === 'google');
+  toggle('addTabImp', tab === 'import');
+  toggle('addTabBn', tab === 'bandai');
+  show('addPanelNew', tab === 'new');
+  show('addPanelGgl', tab === 'google');
+  show('addPanelImp', tab === 'import');
+  show('addPanelBn', tab === 'bandai');
+}
+
+function submitGoogleLogin() {
+  const raw = document.getElementById('gglName').value.trim();
+  const save_name = state.game === 'dbl'
+    ? raw.replace(/[^A-Za-z0-9]/g, '')
+    : raw.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
+  const region = document.getElementById('gglReg').value;
+  const platform = document.getElementById('gglPlat').value;
+  state.loadedSave = save_name;
+  closeSheet();
+  showTab('home');
+  submitAction('login_google', { save_name, region, platform });
+}
+
+function linkGoogleFor(name) {
+  if (state.loadedSave !== name) loadSave(name);
+  submitAction('link_google', {});
+}
+
+function unlinkGoogleFor(name) {
+  if (state.loadedSave !== name) loadSave(name);
+  submitAction('unlink_google', {});
 }
 
 function submitCreateAccount() {
