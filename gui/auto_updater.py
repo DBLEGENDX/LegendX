@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-CLIENT_VERSION = '2.0.6'
+CLIENT_VERSION = '2.0.7'
 
 
 def _parse_ver(v: str) -> tuple:
@@ -171,6 +171,16 @@ class ClientAutoUpdater(QObject):
             notes = str(info.get('notes') or 'New LegendX Hub update').strip()
             dedup_key = remote_sha or f'ver:{remote_ver}'
             if dedup_key == self._applied_sha:
+                return
+
+            # If the running LegendX.exe already has the exact same SHA-256 as the published build,
+            # we are 100% up-to-date — never re-download or loop!
+            if (
+                plat == 'windows'
+                and len(remote_sha) == 64
+                and bool(self._local_sha)
+                and (remote_sha == self._local_sha.lower())
+            ):
                 return
 
             # Booster-style cryptographic SHA-256 check on Windows:
