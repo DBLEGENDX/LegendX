@@ -302,13 +302,25 @@ exec "$VENV/bin/python" "$DIR/client/legendx_hub_client.py"
         built_app = dist_dir / 'LegendX.app'
         shutil.copytree(built_app, dmg_stage / 'LegendX.app', symlinks=True)
         os.symlink('/Applications', dmg_stage / 'Applications')
-        _run(
-            [
-                'hdiutil', 'create', '-volname', 'LegendX',
-                '-srcfolder', str(dmg_stage), '-ov', '-format', 'UDZO', str(dmg_path),
-            ],
-            cwd=ROOT,
-        )
+        import time as _time
+        hdiutil_cmd = [
+            'hdiutil', 'create', '-volname', 'LegendX',
+            '-fs', 'HFS+',
+            '-srcfolder', str(dmg_stage), '-ov', '-format', 'UDZO', str(dmg_path),
+        ]
+        last_exc = None
+        for attempt in range(1, 6):
+            subprocess.run(['hdiutil', 'detach', '/Volumes/LegendX', '-force'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                _run(hdiutil_cmd, cwd=ROOT)
+                last_exc = None
+                break
+            except subprocess.CalledProcessError as exc:
+                last_exc = exc
+                print(f'[WARN] hdiutil attempt {attempt}/5 failed (Resource busy); retrying in {attempt * 3}s...', flush=True)
+                _time.sleep(attempt * 3)
+        if last_exc is not None:
+            raise last_exc
     else:
         _create_cross_platform_dmg(app_dir, dmg_path)
 
