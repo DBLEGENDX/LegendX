@@ -1711,18 +1711,18 @@ def _complete_google_oauth_chromium(
     debugger_addr = f'127.0.0.1:{debug_port}'
     ws = None
     try:
-        # Wait for DevTools target
+        # Wait for usable DevTools page target (skip Edge NTP / sidebar / extension targets)
         ws_url = ''
         t_start = time.monotonic()
         while (time.monotonic() - t_start) < 15.0:
             try:
                 with urlopen(f'http://{debugger_addr}/json', timeout=2.0) as resp:
                     targets = json.loads(resp.read().decode('utf-8', 'replace'))
-                for t in targets:
-                    if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl'):
-                        ws_url = str(t['webSocketDebuggerUrl'])
-                        break
-                if ws_url:
+                usable = [t for t in targets if isinstance(t, dict) and _is_usable_login_target(t)]
+                if not usable:
+                    usable = [t for t in targets if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')]
+                if usable:
+                    ws_url = str(usable[0]['webSocketDebuggerUrl'])
                     break
             except Exception:
                 time.sleep(0.2)
@@ -1739,6 +1739,10 @@ def _complete_google_oauth_chromium(
 
         _send('Page.enable')
         _send('Network.enable')
+        try:
+            _send('Fetch.enable', {'patterns': [{'urlPattern': '*oauth2callback*'}]})
+        except Exception:
+            pass
         _send('Page.navigate', {'url': str(url)})
         try:
             _send('Page.bringToFront', {})
@@ -1746,9 +1750,22 @@ def _complete_google_oauth_chromium(
             pass
 
         deadline = time.monotonic() + float(timeout)
+        last_target_poll = 0.0
         while time.monotonic() < deadline:
             if proc.poll() is not None and not _devtools_alive(debugger_addr):
                 raise RuntimeError('Google sign-in window was closed before completing sign-in.')
+            now = time.monotonic()
+            if (now - last_target_poll) >= 0.8:
+                last_target_poll = now
+                try:
+                    with urlopen(f'http://{debugger_addr}/json', timeout=1.0) as resp:
+                        for t in json.loads(resp.read().decode('utf-8', 'replace')):
+                            if isinstance(t, dict):
+                                t_code = _extract_google_callback_code(t.get('url', ''), redirect_prefix=redirect_prefix)
+                                if t_code:
+                                    return t_code
+                except Exception:
+                    pass
             try:
                 msg = ws.receive_json(poll_timeout=0.4)
             except (TimeoutError, socket.timeout):
@@ -1762,6 +1779,13 @@ def _complete_google_oauth_chromium(
             code = _extract_google_code_from_cdp_message(msg, redirect_prefix=redirect_prefix)
             if code:
                 return code
+            if msg.get('method') == 'Fetch.requestPaused':
+                req_id = (msg.get('params') or {}).get('requestId')
+                if req_id:
+                    try:
+                        _send('Fetch.continueRequest', {'requestId': req_id})
+                    except Exception:
+                        pass
         raise RuntimeError('Google sign-in timed out.')
     finally:
         if ws is not None:
@@ -1851,11 +1875,11 @@ def _complete_google_embedded_chromium(
             try:
                 with urlopen(f'http://{debugger_addr}/json', timeout=2.0) as resp:
                     targets = json.loads(resp.read().decode('utf-8', 'replace'))
-                for t in targets:
-                    if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl'):
-                        ws_url = str(t['webSocketDebuggerUrl'])
-                        break
-                if ws_url:
+                usable = [t for t in targets if isinstance(t, dict) and _is_usable_login_target(t)]
+                if not usable:
+                    usable = [t for t in targets if isinstance(t, dict) and t.get('type') == 'page' and t.get('webSocketDebuggerUrl')]
+                if usable:
+                    ws_url = str(usable[0]['webSocketDebuggerUrl'])
                     break
             except Exception:
                 time.sleep(0.2)

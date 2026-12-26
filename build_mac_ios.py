@@ -912,12 +912,20 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
 
     private func extractBandaiCode(from url: String) -> String {{
         guard url.lowercased().contains("dble.bn-ent.net") else {{ return "" }}
-        let pattern = "[?&](?:code|authorization_code|oauth_code)=([A-Za-z0-9_-]{{44}})(?:&|$)"
+        if let comps = URLComponents(string: url),
+           let items = comps.queryItems {{
+            for key in ["code", "authorization_code", "oauth_code"] {{
+                if let val = items.first(where: {{ $0.name == key }})?.value, !val.isEmpty {{
+                    return val
+                }}
+            }}
+        }}
+        let pattern = "[?&](?:code|authorization_code|oauth_code)=([^&#\\s]+)"
         if let rx = try? NSRegularExpression(pattern: pattern),
            let m = rx.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)),
            m.numberOfRanges > 1,
            let r = Range(m.range(at: 1), in: url) {{
-            return String(url[r])
+            return String(url[r]).removingPercentEncoding ?? String(url[r])
         }}
         return ""
     }}

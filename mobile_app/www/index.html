@@ -574,6 +574,22 @@
           </div>
         </div>
 
+        <div id="cardDblRaidTools" class="card">
+          <div class="card-title">
+            <span>Shared-Boss Raid &amp; Co-Op (2-Acc)</span>
+            <button class="btn ghost sm need-acc" onclick="submitAction('list_active_raids', {})" disabled>Scan Raids</button>
+          </div>
+          <div class="field"><label>Raid Event</label><select id="selRaidEvent" class="sel"><option value="">All Active Raids (Auto)</option></select></div>
+          <div class="grid-2" style="margin-bottom:10px;align-items:center;">
+            <div class="field" style="margin-bottom:0;"><label>Runs (1–9999)</label><input id="inpRaidRuns" class="inp" type="number" min="1" max="9999" value="50" /></div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;margin-top:16px;"><input id="chkRaidCont" type="checkbox" onchange="document.getElementById('inpRaidRuns').disabled=this.checked" /> Continuous</label>
+          </div>
+          <div class="grid-2">
+            <button class="btn sm need-acc" style="width:100%;" onclick="startMobileRaidAuto()" disabled>Start Raid Auto</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('run_coop_auto', {})" disabled>Co-Op Auto</button>
+          </div>
+        </div>
+
         <div id="cardDokkanTools" class="card" style="display:none;">
           <div class="card-title"><span>Dokkan Utilities</span></div>
           <div class="grid-2">
@@ -1156,6 +1172,8 @@ function selectGame(game) {
   document.getElementById('heroCurLbl').textContent = isDokkan ? 'DRAGON STONES' : 'CHRONO CRYSTALS';
   document.getElementById('heroStaminaLbl').textContent = isDokkan ? 'ACT' : 'ENERGY';
   document.getElementById('cardDokkanTools').style.display = isDokkan ? 'block' : 'none';
+  const dblRaidCard = document.getElementById('cardDblRaidTools');
+  if (dblRaidCard) dblRaidCard.style.display = isDokkan ? 'none' : 'block';
   document.getElementById('radarOutput').style.display = 'none';
 
   applySummary({ loaded: false });
@@ -1242,13 +1260,40 @@ function updateActionButtons() {
 /* ---------------- Actions & Polling ---------------- */
 async function submitAction(action, payload = {}, silent = false) {
   if (!state.token) return;
+  const bodyPayload = Object.assign({}, payload || {});
+  // Auto-attach a second DBL save bundle for 2-account Raid / Co-Op / Full Farm on mobile
+  if (state.game === 'dbl' && (action === 'run_raid_auto' || action === 'run_coop_auto' || action === 'run_all_farm') && !bodyPayload.partner_save_bundle) {
+    const allSaves = getSaves();
+    const cur = String(state.loadedSave || '').trim().toLowerCase();
+    const others = Object.keys(allSaves).filter(n => n.trim().toLowerCase() !== cur);
+    if (others.length) {
+      others.sort((a, b) => (Number((allSaves[b] && allSaves[b].cc) || 0) - Number((allSaves[a] && allSaves[a].cc) || 0)));
+      const chosen = others[0];
+      bodyPayload.partner_save = chosen;
+      bodyPayload.partner_save_bundle = allSaves[chosen];
+      if (action === 'run_raid_auto' || action === 'run_coop_auto') {
+        appendLog('info', 'Raid/Co-Op partner selected: "' + chosen + '"');
+      }
+    } else if (action === 'run_raid_auto' || action === 'run_coop_auto') {
+      toast('Raid / Co-Op Auto requires 2 DBL saves — add a second save in Saves tab first!');
+      return;
+    }
+  }
   try {
-    await api('/api/engine/submit', { method: 'POST', body: JSON.stringify({ game: state.game, action, payload }) });
+    await api('/api/engine/submit', { method: 'POST', body: JSON.stringify({ game: state.game, action, payload: bodyPayload }) });
     if (!silent) appendLog('info', 'Queued: ' + action.replace(/_/g, ' '));
   } catch (e) {
     appendLog('err', action + ': ' + e.message);
     toast(e.message);
   }
+}
+
+function startMobileRaidAuto() {
+  const sel = document.getElementById('selRaidEvent');
+  const rid = sel && sel.value ? Number(sel.value) : null;
+  const cont = Boolean(document.getElementById('chkRaidCont') && document.getElementById('chkRaidCont').checked);
+  const runs = cont ? 0 : Math.max(1, Math.min(9999, Number((document.getElementById('inpRaidRuns') && document.getElementById('inpRaidRuns').value) || 50)));
+  submitAction('run_raid_auto', { raid_id: rid, max_battles: runs, continuous: cont, auto_exchange_cc: true });
 }
 
 function togglePrimaryFarm() {
@@ -1344,6 +1389,19 @@ function handleEngineEvent(ev) {
       state.loadedSave = '';
       applySummary({ loaded: false });
       renderSaves();
+    } else if (a === 'list_active_raids') {
+      const raids = Array.isArray(r) ? r : [];
+      const sel = document.getElementById('selRaidEvent');
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">All Active Raids (Auto)</option>' + raids.map(x => {
+          const smid = Number(x.story_master_id || 0);
+          const lbl = (x.title || ('Raid #' + smid)) + ' [#' + smid + '] · Daily ' + Number(x.today_left || 0);
+          return `<option value="${smid}">${esc(lbl)}</option>`;
+        }).join('');
+        if (prev) sel.value = prev;
+      }
+      toast(raids.length ? ('Found ' + raids.length + ' active Raid(s)') : 'No active Raid found');
     } else if (a === 'list_event_catalog') {
       state.events = Array.isArray(r) ? r : [];
       renderEventsList();
@@ -1357,7 +1415,7 @@ function handleEngineEvent(ev) {
       renderStoneRadar(r);
     } else if (a === 'get_settings' && r && typeof r === 'object') {
       applySettingsToUi(r);
-    } else if (a === 'run_all_farm' || a === 'run_story' || a === 'run_events' || a === 'run_boss_rush' || a === 'accept_all_missions' || a === 'accept_all_gifts') {
+    } else if (a === 'run_all_farm' || a === 'run_story' || a === 'run_events' || a === 'run_boss_rush' || a === 'run_raid_auto' || a === 'run_coop_auto' || a === 'accept_all_missions' || a === 'accept_all_gifts') {
       refreshAccountSummary(false);
     }
   } else if (t === 'action_failed') {
@@ -1498,7 +1556,7 @@ function openAddAccountSheet() {
 
     <div id="addPanelBn" style="display:none;">
       <div class="sub" style="margin-bottom:10px;">Opens in-app Bandai Namco sign-in to transfer an existing account directly onto your phone.</div>
-      <div class="field"><label>Save Name</label><input id="bnName" class="inp" placeholder="bandai_main" autocapitalize="none" /></div>
+      <div class="field"><label>Save Name</label><input id="bnName" class="inp" placeholder="${isDokkan ? 'bandai_main' : 'bandaimain'}" autocapitalize="none" /></div>
       <div class="field"><label>Region</label><select id="bnReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
       <div class="field"><label>Platform</label><select id="bnPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
       <button class="btn" onclick="submitBandaiLogin()">Sign In with Bandai ID</button>
@@ -1558,8 +1616,11 @@ function submitCreateAccount() {
 }
 
 function submitBandaiLogin() {
-  const save_name = document.getElementById('bnName').value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
-  if (!save_name) return toast('Enter a save name first');
+  const raw = document.getElementById('bnName').value.trim();
+  const save_name = state.game === 'dbl'
+    ? raw.replace(/[^A-Za-z0-9]/g, '')
+    : raw.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
   const region = document.getElementById('bnReg').value;
   const platform = document.getElementById('bnPlat').value;
   state.loadedSave = save_name;

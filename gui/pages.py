@@ -736,8 +736,8 @@ class FarmPage(BasePage):
         farm_all = self.bind_action(tile(ActionButton('Farm everything', 'farm', accent=True)), 'run_all_farm')
         boss_rush = self.bind_action(tile(ActionButton('Farm Boss Rush', 'event')), 'run_boss_rush')
         auto_missions = self.bind_action(tile(ActionButton('Farm remaining missions', 'mission')), 'run_auto_missions')
-        raid_auto = self.bind_action(tile(ActionButton('Raid Auto (2-Acc + CC)', 'event')), 'run_raid_auto')
-        coop_auto = self.bind_action(tile(ActionButton('Co-Op Auto (2-Acc + CC)', 'event')), 'run_coop_auto')
+        self._raid_tile = self.bind_action(tile(ActionButton('Raid Auto (2-Acc + CC)', 'event')), 'run_raid_auto', self._raid_payload)
+        self._coop_tile = self.bind_action(tile(ActionButton('Co-Op Auto (2-Acc + CC)', 'event')), 'run_coop_auto')
         # Primary action on its own row, then pairs: normal | hard.
         modes.addWidget(farm_all, 0, 0, 1, 2)
         modes.addWidget(story_normal, 1, 0)
@@ -746,11 +746,30 @@ class FarmPage(BasePage):
         modes.addWidget(events_hard, 2, 1)
         modes.addWidget(boss_rush, 3, 0)
         modes.addWidget(auto_missions, 3, 1)
-        modes.addWidget(raid_auto, 4, 0)
-        modes.addWidget(coop_auto, 4, 1)
+        modes.addWidget(self._raid_tile, 4, 0)
+        modes.addWidget(self._coop_tile, 4, 1)
         modes.setColumnStretch(0, 1)
         modes.setColumnStretch(1, 1)
         controls_root.addWidget(modes_card)
+        self.raid_box = QGroupBox('Shared-Boss Raid Auto (Select Raid & Continuous Auto-Reconnect)')
+        raid_layout = row_layout(self.raid_box)
+        self.raid_selector = QComboBox()
+        self.raid_selector.addItem('All Active Raids (Auto)', None)
+        self.raid_scan_btn = self.bind_action(ActionButton('Scan Raids', 'refresh'), 'list_active_raids')
+        self.raid_runs = QSpinBox()
+        self.raid_runs.setRange(1, 9999)
+        self.raid_runs.setValue(50)
+        self.raid_continuous = QCheckBox('Continuous (until Stop)')
+        self.raid_continuous.toggled.connect(lambda on: self.raid_runs.setEnabled(not on))
+        raid_start_btn = self.bind_action(ActionButton('Start Raid', 'play', accent=True), 'run_raid_auto', self._raid_payload)
+        raid_layout.addWidget(QLabel('Raid'))
+        raid_layout.addWidget(self.raid_selector, 2)
+        raid_layout.addWidget(self.raid_scan_btn)
+        raid_layout.addWidget(QLabel('Runs'))
+        raid_layout.addWidget(self.raid_runs)
+        raid_layout.addWidget(self.raid_continuous)
+        raid_layout.addWidget(raid_start_btn)
+        controls_root.addWidget(self.raid_box)
         part_box = QGroupBox('Specific story part')
         part_layout = row_layout(part_box)
         self.part = QSpinBox()
@@ -802,8 +821,48 @@ class FarmPage(BasePage):
         self.content_stack.addWidget(self.monitor_page)
         root.addWidget(self.content_stack, 1)
 
+    def _raid_payload(self):
+        continuous = bool(self.raid_continuous.isChecked())
+        rid = self.raid_selector.currentData()
+        return {
+            'raid_id': rid,
+            'max_battles': 0 if continuous else int(self.raid_runs.value()),
+            'continuous': continuous,
+            'auto_exchange_cc': True,
+        }
+
+    def set_active_raids(self, raids):
+        prev = self.raid_selector.currentData()
+        self.raid_selector.blockSignals(True)
+        self.raid_selector.clear()
+        self.raid_selector.addItem('All Active Raids (Auto)', None)
+        restore_idx = 0
+        for row in (raids or []):
+            if not isinstance(row, dict):
+                continue
+            smid = int(row.get('story_master_id') or 0)
+            if smid <= 0:
+                continue
+            title = str(row.get('title') or f'Raid #{smid}').strip()
+            daily = int(row.get('today_left') or 0)
+            pts = int(row.get('fighting_point') or 0)
+            label = f"{title} [#{smid}] • Daily left: {daily} • Pts: {pts:,}"
+            self.raid_selector.addItem(label, smid)
+            if prev == smid:
+                restore_idx = self.raid_selector.count() - 1
+        self.raid_selector.setCurrentIndex(restore_idx)
+        self.raid_selector.blockSignals(False)
+
+    def set_game_mode(self, game: str):
+        is_dokkan = str(game or 'dbl').strip().lower() == 'dokkan'
+        self._raid_tile.setVisible(not is_dokkan)
+        self._coop_tile.setVisible(not is_dokkan)
+        self.raid_box.setVisible(not is_dokkan)
+
     def set_busy(self, busy):
         super().set_busy(busy)
+        if not busy and hasattr(self, 'raid_runs') and hasattr(self, 'raid_continuous'):
+            self.raid_runs.setEnabled(not self.raid_continuous.isChecked())
 
     def set_active_accounts(self, primary_name='', partner_name='', partner_cc=None):
         if hasattr(self.monitor, 'set_active_accounts'):

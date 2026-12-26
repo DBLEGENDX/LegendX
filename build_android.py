@@ -681,7 +681,7 @@ public class MainActivity extends BridgeActivity {{
     private static final String SERVER_HOST = "{srv_host}";
     private static final int SERVER_PORT = {srv_port};
     private static final String BANDAI_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_12 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
-    private static final Pattern OAUTH_CODE_RE = Pattern.compile("[?&](?:code|authorization_code|oauth_code)=([A-Za-z0-9_-]{{44}})(?:&|$)");
+    private static final Pattern OAUTH_CODE_RE = Pattern.compile("[?&](?:code|authorization_code|oauth_code)=([^&#\\s]+)");
     private BuyerIpRelay ipRelay;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -848,8 +848,18 @@ public class MainActivity extends BridgeActivity {{
 
     private static String extractBandaiCode(String url) {{
         if (url == null || !url.toLowerCase().contains("dble.bn-ent.net")) return "";
+        try {{
+            android.net.Uri parsed = android.net.Uri.parse(url);
+            for (String k : new String[] {{ "code", "authorization_code", "oauth_code" }}) {{
+                String c = parsed.getQueryParameter(k);
+                if (c != null && !c.trim().isEmpty()) return c.trim();
+            }}
+        }} catch (Exception ignored) {{}}
         Matcher m = OAUTH_CODE_RE.matcher(url);
-        return m.find() ? m.group(1) : "";
+        if (m.find()) {{
+            try {{ return java.net.URLDecoder.decode(m.group(1), "UTF-8").trim(); }} catch (Exception ignored) {{ return m.group(1).trim(); }}
+        }}
+        return "";
     }}
 
     private void emitChallengeResult(String cid, String token, String err) {{

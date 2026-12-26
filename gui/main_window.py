@@ -98,7 +98,7 @@ class MainWindow(QMainWindow):
     license_logout_requested = pyqtSignal()
     switch_game_requested = pyqtSignal()
     subscription_info_requested = pyqtSignal()
-    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_events', 'run_stage_repeated', 'run_story'}
+    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_raid_auto', 'run_stage_repeated', 'run_story'}
     ACCOUNT_LOAD_ACTIONS = frozenset({'create_fresh_account', 'load_account', 'load_ecd_file', 'login_bandai', 'login_google'})
     # (internal key, icon, page class, translation key)
     PAGE_DEFINITIONS = (('home', 'home', HomePage, 'nav.home'), ('accounts', 'account', AccountsPage, 'nav.accounts'), ('farm', 'farm', FarmPage, 'nav.farm'), ('multifarm', 'farm', MultiFarmPage, 'nav.multifarm'), ('missions', 'mission', MissionsPage, 'nav.missions'), ('teams', 'team', VisualTeamsPage, 'nav.teams'), ('summons', 'summon', SummonsPage, 'nav.summons'), ('settings', 'settings', SettingsPage, 'nav.settings'))
@@ -634,6 +634,8 @@ class MainWindow(QMainWindow):
             self.pages['accounts'].set_accounts(saves)
             if hasattr(self.pages['accounts'], 'set_game_mode'):
                 self.pages['accounts'].set_game_mode('dokkan' if is_dokkan else 'dbl')
+            if hasattr(self.pages['farm'], 'set_game_mode'):
+                self.pages['farm'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             self.pages['multifarm'].set_accounts(saves)
             cfg = _cc_mod.load_local_settings('dokkan' if is_dokkan else 'dbl')
             self.pages['settings'].set_settings(cfg)
@@ -1097,12 +1099,19 @@ class MainWindow(QMainWindow):
             self.controller.submit('list_summon_portals')
         elif action == 'list_event_catalog':
             self.pages['missions'].set_events(result)
+        elif action == 'list_active_raids':
+            raids = result if isinstance(result, list) else []
+            self.pages['farm'].set_active_raids(raids)
+            if raids:
+                self.log_panel.append('success', f'Found {len(raids)} active Shared-Boss Raid(s) — select one in Farm → Shared-Boss Raid Auto!')
+            else:
+                self.log_panel.append('warning', 'No active Shared-Boss Raid found right now.')
         elif action in frozenset({'get_settings', 'save_settings'}):
             self.pages['settings'].set_settings(result)
             settings = result.get('settings', result) if isinstance(result, dict) else {}
             if isinstance(settings, dict) and settings.get('gui_language'):
                 self._apply_language(settings['gui_language'], persist=False)
-        if action in frozenset({'accept_all_gifts', 'accept_all_missions', 'auto_build_team', 'automissions', 'autotraining', 'build_team', 'execute_summons', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_events', 'run_stage_repeated', 'run_story'}):
+        if action in frozenset({'accept_all_gifts', 'accept_all_missions', 'auto_build_team', 'automissions', 'autotraining', 'build_team', 'execute_summons', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_raid_auto', 'run_stage_repeated', 'run_story'}):
             self._summary_refresh_requested = (not (result is False or self._farm_result_failed(result) or (isinstance(result, dict) and (result.get('cancelled') or result.get('stopped')))))
             if action == 'autotraining':
                 self._summary_refresh_requested = False
