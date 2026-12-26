@@ -920,7 +920,7 @@ final class LegendXChallengeVC: UIViewController, WKNavigationDelegate, WKUIDele
                 }}
             }}
         }}
-        let pattern = "[?&](?:code|authorization_code|oauth_code)=([^&#\\s]+)"
+        let pattern = "[?&](?:code|authorization_code|oauth_code)=([^&#\\\\s]+)"
         if let rx = try? NSRegularExpression(pattern: pattern),
            let m = rx.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)),
            m.numberOfRanges > 1,
