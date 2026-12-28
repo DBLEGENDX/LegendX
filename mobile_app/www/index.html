@@ -1408,6 +1408,10 @@ function handleEngineEvent(ev) {
     } else if (a === 'list_summon_portals') {
       state.banners = Array.isArray(r) ? r : [];
       renderSummonList();
+    } else if (a === 'execute_summons') {
+      showSummonResultSheet(r);
+      refreshAccountSummary(false);
+      submitAction('list_summon_portals', {}, true);
     } else if (a === 'list_roster') {
       state.roster = Array.isArray(r) ? r : [];
       renderRosterGrid();
@@ -1901,36 +1905,86 @@ function renderSummonList() {
     const costAmt = (rawCost && typeof rawCost === 'object') ? Number(rawCost.amount || 0) : Number(rawCost || b.multi_cost || 50);
     const costLbl = (rawCost && typeof rawCost === 'object' && rawCost.label)
       ? String(rawCost.label)
-      : (state.game === 'dokkan' ? 'DS' : 'CC');
+      : (state.game === 'dokkan' ? 'Dragon Stones' : 'Chrono Crystals');
+    const drawCnt = Number(b.draw_count || 0);
+    const stepNum = Number(b.step || 0);
     const imgUrl = b.banner_url || b.image_url || '';
     const div = document.createElement('div');
     div.className = 'banner-card';
     if (imgUrl) {
       const im = document.createElement('img');
       im.className = 'banner-img';
+      im.onerror = () => { im.style.display = 'none'; };
       loadPinnedImg(im, '/api/assets/banner?url=' + encodeURIComponent(imgUrl));
       div.appendChild(im);
     }
     const body = document.createElement('div');
     body.className = 'banner-body';
+    const metaParts = ['ID #' + gid, 'Cost: ' + costAmt + ' ' + costLbl];
+    if (drawCnt > 0) metaParts.push(drawCnt + ' draw' + (drawCnt === 1 ? '' : 's'));
+    if (stepNum > 0) metaParts.push('Step ' + stepNum);
     body.innerHTML = `
       <div style="font-size:15px;font-weight:800;margin-bottom:4px;">${esc(title)}</div>
-      <div class="sub" style="margin-bottom:10px;">ID #${gid} &bull; Cost: ${costAmt} ${esc(costLbl)}</div>
-      <button class="btn sm" onclick="confirmSummon(${gid}, '${esc(title)}', ${costAmt})">Summon x1</button>
+      <div class="sub" style="margin-bottom:10px;">${esc(metaParts.join(' · '))}</div>
     `;
+    const btn = document.createElement('button');
+    btn.className = 'btn sm';
+    btn.textContent = drawCnt > 1 ? ('Summon (' + drawCnt + 'x)') : 'Summon x1';
+    btn.onclick = () => confirmSummon(b);
+    body.appendChild(btn);
     div.appendChild(body);
     wrap.appendChild(div);
   });
 }
 
-function confirmSummon(gid, title, cost) {
-  const unit = state.game === 'dokkan' ? 'Dragon Stones' : 'Chrono Crystals';
+function confirmSummon(b) {
+  const gid = Number((b && (b.id || b.gasha_id)) || 0);
+  const title = (b && (b.name || b.title)) || ('Summon Banner #' + gid);
+  const rawCost = b && b.cost;
+  const costAmt = (rawCost && typeof rawCost === 'object') ? Number(rawCost.amount || 0) : Number(rawCost || (b && b.multi_cost) || 50);
+  const costLbl = (rawCost && typeof rawCost === 'object' && rawCost.label)
+    ? String(rawCost.label)
+    : (state.game === 'dokkan' ? 'Dragon Stones' : 'Chrono Crystals');
+  const stepNum = Number((b && b.step) || 0);
+  const courseId = Number((b && b.course) || 2);
+  const costPayload = (rawCost && typeof rawCost === 'object') ? Object.assign({}, rawCost) : costAmt;
   showConfirmSheet({
     title: 'Confirm Summon',
-    body: `Spend ${cost} ${unit} on "${title}"?`,
-    okText: `Summon (-${cost})`,
-    onOk: () => submitAction('execute_summons', { gasha_id: gid, count: 1, course: 2, confirmed: true, confirmed_cost: cost }),
+    body: `Spend ${costAmt} ${costLbl} on "${title}"${stepNum > 0 ? (' (Step ' + stepNum + ')') : ''}?`,
+    okText: costAmt === 0 ? 'Free Summon' : `Summon (-${costAmt} ${costLbl})`,
+    onOk: () => submitAction('execute_summons', {
+      gasha_id: gid,
+      count: 1,
+      course: courseId,
+      confirmed: true,
+      confirmed_cost: costPayload,
+      confirmed_step: stepNum,
+    }),
   });
+}
+
+function showSummonResultSheet(res) {
+  if (!res || typeof res !== 'object' || res.cancelled) return;
+  const items = Array.isArray(res.items) ? res.items : [];
+  if (items.length) {
+    const rows = items.map(it => {
+      const nm = String(it.name || ('Item #' + (it.item_id || '?')));
+      const rar = it.rarity ? ('[' + it.rarity + '] ') : '';
+      const qty = it.quantity || it.amount || it.z_power || '';
+      return `<div style="padding:8px 10px;border-radius:10px;background:var(--card2);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:13px;font-weight:700;">${esc(rar + nm)}</span>
+        ${qty ? `<span class="sub" style="font-weight:700;">x${esc(qty)}</span>` : ''}
+      </div>`;
+    }).join('');
+    openSheet(`
+      <div style="font-size:18px;font-weight:900;margin-bottom:4px;">Summon Complete!</div>
+      <div class="sub" style="margin-bottom:12px;">${items.length} reward(s) received</div>
+      <div style="max-height:52vh;overflow-y:auto;margin-bottom:14px;">${rows}</div>
+      <button class="btn" onclick="closeSheet()">Awesome!</button>
+    `);
+  } else {
+    toast(res.warning || 'Summon completed!');
+  }
 }
 
 function runStoneRadar() {
