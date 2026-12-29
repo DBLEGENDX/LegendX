@@ -619,14 +619,30 @@
       <div id="subTeams" class="tool-sub">
         <div class="card">
           <div class="card-title"><span>Team Management</span></div>
+          <div class="field" style="margin-bottom:10px;">
+            <label>Active Team Slot</label>
+            <select id="selPartySlot" class="sel" onchange="state.selectedParty=Number(this.value||0);renderTeamsSummary();">
+              <option value="0">Team 1 (Slot 0)</option>
+              <option value="1">Team 2 (Slot 1)</option>
+              <option value="2">Team 3 (Slot 2)</option>
+              <option value="3">Team 4 (Slot 3)</option>
+              <option value="4">Team 5 (Slot 4)</option>
+              <option value="5">Team 6 (Slot 5)</option>
+            </select>
+          </div>
           <div class="grid-3">
             <button class="btn ghost sm need-acc" style="width:100%;" onclick="loadTeamsAndBox()" disabled>Refresh Box</button>
-            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('auto_build_team', {party_id:0})" disabled>Auto Team</button>
+            <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('auto_build_team', {party_id:Number(document.getElementById('selPartySlot').value||0)})" disabled>Auto Team</button>
             <button class="btn ghost sm need-acc" style="width:100%;" onclick="submitAction('autotraining', {})" disabled>Auto Train</button>
           </div>
         </div>
+        <div id="teamsWrap" class="card" style="display:none;">
+          <div class="card-title"><span>Current Teams</span></div>
+          <div id="teamsList"></div>
+        </div>
         <div id="rosterWrap" class="card" style="display:none;">
           <div class="card-title"><span id="lblRosterTitle">Character Box</span><button class="btn sm need-acc" onclick="applyPickedTeam()" disabled>Save Team</button></div>
+          <input id="inpRosterSearch" class="inp" placeholder="Search unit name, rarity (LEGEND / ULTRA)..." oninput="renderRosterGrid()" style="margin-bottom:10px;" />
           <div id="rosterGrid" class="roster-grid"></div>
         </div>
       </div>
@@ -668,7 +684,7 @@
             <span class="badge ok">ACTIVE</span>
           </div>
           <div class="setting-row">
-            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.3</div></div>
+            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.9</div></div>
             <button class="btn ghost sm" onclick="checkMobileUpdate(true)">Check Update</button>
           </div>
         </div>
@@ -713,7 +729,7 @@
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = '2.0.3';
+const APP_VERSION = '2.0.9';
 const SERVER_URL = 'https://94.130.238.182:8787';
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PLATFORM = IS_IOS ? 'ios' : 'android';
@@ -742,6 +758,8 @@ const state = {
   events: [],
   banners: [],
   roster: [],
+  teams: [],
+  selectedParty: 0,
   pickedRoster: [],
   settings: {},
   mfSelected: [],
@@ -1160,6 +1178,8 @@ function selectGame(game) {
   state.events = [];
   state.banners = [];
   state.roster = [];
+  state.teams = [];
+  state.selectedParty = 0;
   state.mfSelected = Object.keys(getSaves());
 
   const isDokkan = state.game === 'dokkan';
@@ -1209,6 +1229,12 @@ function setToolSub(name, btn) {
   document.querySelectorAll('#toolChips .chip').forEach(el => el.classList.remove('active'));
   document.getElementById(map[name]).classList.add('active');
   if (btn) btn.classList.add('active');
+  const connected = document.getElementById('lblSaveStatus').classList.contains('on');
+  if (connected && !state.busy) {
+    if (name === 'events' && !state.events.length) submitAction('list_event_catalog', {}, true);
+    else if (name === 'teams' && !state.roster.length) loadTeamsAndBox();
+    else if (name === 'summons' && !state.banners.length) submitAction('list_summon_portals', {}, true);
+  }
 }
 
 /* ---------------- Account Summary & Telemetry ---------------- */
@@ -1413,8 +1439,16 @@ function handleEngineEvent(ev) {
       refreshAccountSummary(false);
       submitAction('list_summon_portals', {}, true);
     } else if (a === 'list_roster') {
-      state.roster = Array.isArray(r) ? r : [];
+      state.roster = Array.isArray(r) ? r : (Array.isArray(r && r.characters) ? r.characters : []);
       renderRosterGrid();
+      renderTeamsSummary();
+      toast('Loaded ' + state.roster.length + ' unit(s) in Box');
+    } else if (a === 'list_teams') {
+      state.teams = Array.isArray(r) ? r : (Array.isArray(r && r._teams) ? r._teams : []);
+      renderTeamsSummary();
+    } else if (a === 'build_team' || a === 'auto_build_team') {
+      toast('Team updated!');
+      submitAction('list_teams', {}, true);
     } else if (a === 'stone_radar') {
       renderStoneRadar(r);
     } else if (a === 'get_settings' && r && typeof r === 'object') {
@@ -1804,47 +1838,176 @@ function renderMultiStatus(ev) {
 }
 
 /* ---------------- Tools: Events, Box/Teams, Summons, Dokkan Radar, Settings ---------------- */
+function _collectEventStages(it) {
+  const out = [];
+  const seen = new Set();
+  const pushStage = (sid, diff, ep) => {
+    const id = Number(sid || 0);
+    if (!id || id <= 0) return;
+    const d = String(diff || 'NORMAL').toUpperCase();
+    const key = id + ':' + d;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ id, difficulty: d, episode: ep ? Number(ep) : null });
+  };
+  if (Array.isArray(it.stages)) {
+    it.stages.forEach(st => {
+      if (st && typeof st === 'object') {
+        pushStage(st.stage_id || st.id, st.difficulty || 'NORMAL', st.episode);
+      }
+    });
+  }
+  if (Array.isArray(it.normal_stage_ids)) {
+    it.normal_stage_ids.forEach((sid, idx) => pushStage(sid, 'NORMAL', idx + 1));
+  }
+  if (Array.isArray(it.hard_stage_ids)) {
+    it.hard_stage_ids.forEach((sid, idx) => pushStage(sid, 'HARD', idx + 1));
+  }
+  if (!out.length && it.stage_id) {
+    pushStage(it.stage_id, 'NORMAL', 1);
+  }
+  return out;
+}
+
 function renderEventsList() {
   const wrap = document.getElementById('eventsList');
   const q = (document.getElementById('inpEventSearch').value || '').trim().toLowerCase();
   const items = state.events.filter(it => {
-    const txt = (String(it.id || it.stage_id || '') + ' ' + String(it.name || it.title || '')).toLowerCase();
+    const stages = _collectEventStages(it);
+    if (!stages.length) return false;
+    const stageTxt = stages.map(s => s.id).join(' ');
+    const txt = (String(it.id || it.event_id || '') + ' ' + stageTxt + ' ' + String(it.name || it.title || '')).toLowerCase();
     return !q || txt.includes(q);
-  }).slice(0, 60);
+  }).slice(0, 80);
   if (!items.length) {
-    wrap.innerHTML = '<div class="sub">No matching events loaded yet.</div>';
+    wrap.innerHTML = '<div class="sub">No matching playable events loaded yet. Tap Load Events above.</div>';
     return;
   }
-  wrap.innerHTML = items.map(it => {
-    const sid = it.stage_id || it.id || 0;
-    const title = it.name || it.title || ('Stage #' + sid);
-    return `<div class="save-card" style="padding:12px;">
-      <div class="save-info">
-        <div class="save-name" style="font-size:13.5px;">${esc(title)}</div>
-        <div class="save-meta">Stage ID: ${esc(sid)}</div>
-      </div>
-      <button class="btn sm" onclick="openStageSheet(${Number(sid)}, '${esc(title)}')">Run</button>
-    </div>`;
-  }).join('');
+  wrap.innerHTML = '';
+  items.forEach(it => {
+    const stages = _collectEventStages(it);
+    const evId = it.event_id || it.id || 0;
+    const firstStage = stages[0] ? stages[0].id : 0;
+    const title = it.name || it.title || ('Event #' + evId);
+    const card = document.createElement('div');
+    card.className = 'save-card';
+    card.style.padding = '12px';
+    const info = document.createElement('div');
+    info.className = 'save-info';
+    const nm = document.createElement('div');
+    nm.className = 'save-name';
+    nm.style.fontSize = '13.5px';
+    nm.textContent = title;
+    const meta = document.createElement('div');
+    meta.className = 'save-meta';
+    meta.textContent = 'Event #' + evId + ' · ' + stages.length + ' stage(s) (#' + firstStage + ')';
+    info.appendChild(nm);
+    info.appendChild(meta);
+    const btn = document.createElement('button');
+    btn.className = 'btn sm';
+    btn.textContent = 'Run';
+    btn.onclick = () => openEventSheet(it);
+    card.appendChild(info);
+    card.appendChild(btn);
+    wrap.appendChild(card);
+  });
 }
 
-function openStageSheet(stageId, title) {
+function openEventSheet(it) {
+  const stages = _collectEventStages(it);
+  if (!stages.length) {
+    toast('No playable battle stage found for this event.');
+    return;
+  }
+  const evId = it.event_id || it.id || 0;
+  const title = it.name || it.title || ('Event #' + evId);
+  const isDokkan = state.game === 'dokkan';
+  const stageOpts = stages.map((st, idx) => {
+    const epLbl = st.episode ? ('Ep ' + st.episode + ' · ') : ('Stage ' + (idx + 1) + ' · ');
+    return `<option value="${st.id}" data-diff="${esc(st.difficulty)}">${esc(epLbl + '#' + st.id + ' (' + st.difficulty + ')')}</option>`;
+  }).join('');
+  const diffOpts = isDokkan
+    ? '<option value="NORMAL">Normal</option><option value="HARD">Hard</option><option value="Z-HARD">Z-Hard</option><option value="SUPER">Super</option>'
+    : '<option value="NORMAL">Normal</option><option value="HARD">Hard</option>';
   openSheet(`
     <div style="font-size:17px;font-weight:900;margin-bottom:4px;">${esc(title)}</div>
-    <div class="sub" style="margin-bottom:14px;">Stage #${stageId}</div>
-    <div class="field"><label>Difficulty</label><select id="stDiff" class="sel"><option value="NORMAL">Normal</option><option value="HARD">Hard</option><option value="Z-HARD">Z-Hard</option><option value="SUPER">Super</option></select></div>
+    <div class="sub" style="margin-bottom:14px;">Event #${esc(evId)} · ${stages.length} playable stage(s)</div>
+    <div class="field"><label>Stage</label><select id="stStageSel" class="sel">${stageOpts}</select></div>
+    <div class="field"><label>Difficulty</label><select id="stDiff" class="sel">${diffOpts}</select></div>
     <div class="field"><label>Repeat Count</label><input id="stCnt" class="inp" type="number" min="1" max="500" value="5" /></div>
     <div class="grid-2">
-      <button class="btn ghost" onclick="closeSheet();submitAction('run_stage_repeated',{stage_id:${stageId},difficulty:document.getElementById('stDiff').value,count:Number(document.getElementById('stCnt').value||1)})">Repeat Stage</button>
-      <button class="btn" onclick="closeSheet();submitAction('automissions',{stage_id:${stageId},difficulty:document.getElementById('stDiff').value,count:Number(document.getElementById('stCnt').value||1),claim_every:25})">Auto-Missions</button>
+      <button id="btnSheetRepeatStage" class="btn ghost">Repeat Stage</button>
+      <button id="btnSheetAutoMiss" class="btn">Auto-Missions</button>
     </div>
   `);
+  const stageSel = document.getElementById('stStageSel');
+  const diffSel = document.getElementById('stDiff');
+  const syncDiff = () => {
+    const opt = stageSel.options[stageSel.selectedIndex];
+    const d = opt && opt.getAttribute('data-diff');
+    if (d && Array.from(diffSel.options).some(o => o.value === d)) {
+      diffSel.value = d;
+    }
+  };
+  stageSel.onchange = syncDiff;
+  syncDiff();
+  document.getElementById('btnSheetRepeatStage').onclick = () => {
+    const stage_id = Number(stageSel.value || stages[0].id);
+    const difficulty = String(diffSel.value || 'NORMAL');
+    const count = Math.max(1, Math.min(500, Number((document.getElementById('stCnt') && document.getElementById('stCnt').value) || 1)));
+    closeSheet();
+    submitAction('run_stage_repeated', { stage_id, difficulty, count });
+  };
+  document.getElementById('btnSheetAutoMiss').onclick = () => {
+    const stage_id = Number(stageSel.value || stages[0].id);
+    const difficulty = String(diffSel.value || 'NORMAL');
+    const count = Math.max(1, Math.min(500, Number((document.getElementById('stCnt') && document.getElementById('stCnt').value) || 1)));
+    closeSheet();
+    submitAction('automissions', { stage_id, difficulty, count, claim_every: 25 });
+  };
 }
 
 function loadTeamsAndBox() {
   state.pickedRoster = [];
   submitAction('list_roster', {});
-  submitAction('list_teams', {});
+  submitAction('list_teams', {}, true);
+}
+
+function renderTeamsSummary() {
+  const wrap = document.getElementById('teamsWrap');
+  const list = document.getElementById('teamsList');
+  if (!wrap || !list) return;
+  if (!state.teams || !state.teams.length) {
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = 'block';
+  const nameById = {};
+  (state.roster || []).forEach(u => {
+    const uid = Number(u.id || u.character_id || u.card_id || 0);
+    if (uid > 0) nameById[uid] = String(u.name || ('#' + uid));
+  });
+  list.innerHTML = '';
+  state.teams.forEach((t, idx) => {
+    const pid = Number(t.party_id != null ? t.party_id : idx);
+    const tName = String(t.name || t._partyName || ('Team ' + (pid + 1)));
+    const rawMembers = Array.isArray(t.characters) ? t.characters : (Array.isArray(t.character_ids) ? t.character_ids : []);
+    const memberNames = rawMembers.filter(x => Number(x) >= 0).map(x => nameById[Number(x)] || ('#' + x));
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:9px 11px;border-radius:10px;margin-bottom:6px;cursor:pointer;border:1.5px solid ' + (pid === Number(state.selectedParty || 0) ? '#0f172a' : 'var(--line)') + ';background:var(--card2);';
+    row.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+      <span style="font-size:13px;font-weight:800;">${esc(tName)} (Slot ${pid + 1})</span>
+      ${pid === Number(state.selectedParty || 0) ? '<span class="badge ok">SELECTED</span>' : ''}
+    </div>
+    <div class="sub" style="font-size:11.5px;">${esc(memberNames.length ? memberNames.join(' · ') : 'Empty team')}</div>`;
+    row.onclick = () => {
+      state.selectedParty = pid;
+      const sel = document.getElementById('selPartySlot');
+      if (sel) sel.value = String(pid);
+      renderTeamsSummary();
+    };
+    list.appendChild(row);
+  });
 }
 
 function renderRosterGrid() {
@@ -1852,14 +2015,21 @@ function renderRosterGrid() {
   const grid = document.getElementById('rosterGrid');
   if (!state.roster.length) {
     wrap.style.display = 'block';
-    grid.innerHTML = '<div class="sub">Box is empty.</div>';
+    grid.innerHTML = '<div class="sub">Box is empty. Tap Refresh Box above.</div>';
     return;
   }
   wrap.style.display = 'block';
-  const maxPick = state.game === 'dokkan' ? 6 : 6;
+  const maxPick = 6;
+  const qEl = document.getElementById('inpRosterSearch');
+  const q = ((qEl && qEl.value) || '').trim().toLowerCase();
+  const filtered = state.roster.filter(u => {
+    if (!q) return true;
+    const txt = [u.name, u.rarity, u.card_number, u.character_id, u.card_id, u.id].filter(Boolean).join(' ').toLowerCase();
+    return txt.includes(q);
+  });
   document.getElementById('lblRosterTitle').textContent = 'Box (' + state.roster.length + ') · Pick ' + state.pickedRoster.length + '/' + maxPick;
   grid.innerHTML = '';
-  state.roster.slice(0, 90).forEach(u => {
+  filtered.slice(0, 180).forEach(u => {
     const uid = Number(u.id || u.character_id || u.card_id || 0);
     const cid = String(u.card_id || u.character_id || u.id || '');
     const card = document.createElement('div');
@@ -1868,10 +2038,18 @@ function renderRosterGrid() {
     img.src = 'assets/LegendX_logo.png';
     if (state.game === 'dokkan' && cid) {
       loadPinnedImg(img, '/api/assets/card/' + cid + '.png');
+    } else if (state.game === 'dbl') {
+      const icoUrl = u.icon_url || (u.asset_name ? ('https://dblegends.net/assets/card_icons/BChaIco_' + u.asset_name + '.webp') : '');
+      if (icoUrl) {
+        loadPinnedImg(img, '/api/assets/banner?url=' + encodeURIComponent(icoUrl));
+      }
     }
     const nm = document.createElement('div');
     nm.className = 'unit-name';
-    nm.textContent = String(u.name || ('ID ' + uid));
+    const rar = String(u.rarity || '').replace('LEGENDS LIMITED', 'LL');
+    const lvl = u.level ? ('Lv ' + u.level) : '';
+    const subTag = [rar, lvl].filter(Boolean).join(' · ');
+    nm.textContent = String(u.name || ('ID ' + uid)) + (subTag ? (' (' + subTag + ')') : '');
     card.appendChild(img);
     card.appendChild(nm);
     card.onclick = () => {
@@ -1888,7 +2066,8 @@ function renderRosterGrid() {
 
 function applyPickedTeam() {
   if (!state.pickedRoster.length) return toast('Tap units above to select a team first');
-  submitAction('build_team', { party_id: 0, party_name: 'LegendX', character_ids: state.pickedRoster });
+  const pid = Number((document.getElementById('selPartySlot') && document.getElementById('selPartySlot').value) || state.selectedParty || 0);
+  submitAction('build_team', { party_id: pid, party_name: 'LegendX', character_ids: state.pickedRoster });
 }
 
 function renderSummonList() {
