@@ -12,6 +12,10 @@ on:
       - '.github/workflows/build-mobile-mac.yml'
   workflow_dispatch:
 
+concurrency:
+  group: build-mobile-mac-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android-apk:
     runs-on: ubuntu-latest
@@ -80,7 +84,7 @@ jobs:
             releases/android/android-latest.json
 
   ios-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -119,7 +123,7 @@ jobs:
             releases/ios/ios-latest.json
 
   macos-app:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
