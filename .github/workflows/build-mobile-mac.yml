@@ -83,7 +83,8 @@ jobs:
             releases/android/LegendX.apk
             releases/android/android-latest.json
 
-  ios-ipa:
+  ios-and-macos:
+    name: ios-ipa & macos-app
     runs-on: macos-15-intel
     steps:
       - name: Checkout repository
@@ -99,9 +100,10 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Python build dependencies & CocoaPods
+      - name: Install prebuilt Python dependencies & CocoaPods
         run: |
-          python3 -m pip install --upgrade pip requests pillow pycdlib
+          python3 -m pip install --upgrade pip
+          python3 -m pip install --prefer-binary PyQt6 requests "cryptography<=48.0.1" pillow pyinstaller pycdlib
           if ! command -v pod >/dev/null 2>&1; then
             brew install cocoapods
           fi
@@ -121,20 +123,6 @@ jobs:
           path: |
             releases/ios/LegendX.ipa
             releases/ios/ios-latest.json
-
-  macos-app:
-    runs-on: macos-15-intel
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install Python dependencies for macOS app
-        run: python3 -m pip install --upgrade pip PyQt6 requests cryptography pillow pyinstaller pycdlib
 
       - name: Build LegendX-macOS.dmg
         run: python3 build_mac_ios.py --mac
