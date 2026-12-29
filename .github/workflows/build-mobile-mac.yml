@@ -16,8 +16,71 @@ concurrency:
   group: build-mobile-mac-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
+  cleanup-artifacts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge old GitHub Actions artifacts (keeps storage well under 500MB quota)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CUR_RUN: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          cur_run = int(os.environ["CUR_RUN"])
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "LegendX-CI",
+          }
+
+          to_delete = []
+          for page in range(1, 15):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100&page={page}",
+                  headers=headers,
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode())
+              arts = data.get("artifacts") or []
+              if not arts:
+                  break
+              for a in arts:
+                  if a.get("expired"):
+                      continue
+                  run_id = int(((a.get("workflow_run") or {}).get("id")) or 0)
+                  if run_id != cur_run:
+                      to_delete.append((a["id"], a.get("name"), int(a.get("size_in_bytes") or 0)))
+
+          freed = 0
+          deleted = 0
+          for aid, name, sz in to_delete:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}",
+                  headers=headers,
+                  method="DELETE",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20):
+                      deleted += 1
+                      freed += sz
+              except urllib.error.HTTPError as e:
+                  if e.code != 404:
+                      print(f"Warn: could not delete artifact {aid} ({name}): HTTP {e.code}")
+          print(f"Purged {deleted}/{len(to_delete)} old artifacts, freed {freed / (1024*1024):.1f} MB.")
+          PY
+
   android-apk:
+    needs: cleanup-artifacts
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -79,12 +142,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LegendX-Android-APK
+          retention-days: 5
           path: |
             releases/android/LegendX.apk
             releases/android/android-latest.json
 
   ios-and-macos:
     name: ios-ipa & macos-app
+    needs: cleanup-artifacts
     runs-on: macos-15-intel
     steps:
       - name: Checkout repository
@@ -120,6 +185,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LegendX-iOS-IPA
+          retention-days: 5
           path: |
             releases/ios/LegendX.ipa
             releases/ios/ios-latest.json
@@ -131,4 +197,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LegendX-macOS-DMG
+          retention-days: 5
           path: releases/macos/LegendX-macOS.dmg
