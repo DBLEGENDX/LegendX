@@ -684,7 +684,7 @@
             <span class="badge ok">ACTIVE</span>
           </div>
           <div class="setting-row">
-            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.9</div></div>
+            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.10</div></div>
             <button class="btn ghost sm" onclick="checkMobileUpdate(true)">Check Update</button>
           </div>
         </div>
@@ -729,7 +729,7 @@
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = '2.0.9';
+const APP_VERSION = '2.0.10';
 const SERVER_URL = 'https://94.130.238.182:8787';
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PLATFORM = IS_IOS ? 'ios' : 'android';
@@ -1457,8 +1457,35 @@ function handleEngineEvent(ev) {
       refreshAccountSummary(false);
     }
   } else if (t === 'action_failed') {
-    appendLog('err', (ev.action || 'Action') + ' failed: ' + (ev.error || 'Error'));
-    toast(ev.error || 'Action failed');
+    const errText = String(ev.error || 'Error');
+    appendLog('err', (ev.action || 'Action') + ' failed: ' + errText);
+    const mWipe = errText.match(/\[STONE_WIPE_BLOCKED:([A-Z]+)\]/i);
+    if (mWipe) {
+      const actualOs = mWipe[1].toUpperCase();
+      openSheet(`
+        <div style="font-size:18px;font-weight:900;margin-bottom:6px;color:var(--bad);">Transfer Stopped — Stones Protected!</div>
+        <div class="sub" style="margin-bottom:14px;line-height:1.5;font-size:13.5px;color:#334155;">
+          LegendX <b>stopped before transferring</b> so your Dragon Stones were <b>NOT wiped</b>!<br><br>
+          Dokkan reported this Google account is currently on <b>${esc(actualOs)}</b>, not the Platform you selected.<br><br>
+          Switch Platform to <b>${esc(actualOs)}</b> and try <b>Import with Google</b> again!
+        </div>
+        <button class="btn" onclick="closeSheet()">Got it — Stones are Safe!</button>
+      `);
+    } else if (/\[DOKKAN_FRESH_IOS_ONLY\]/i.test(errText)) {
+      openSheet(`
+        <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Android Dokkan — Keep 100% of Stones</div>
+        <div class="sub" style="margin-bottom:14px;line-height:1.5;font-size:13px;color:#334155;">
+          Fresh Dokkan accounts created directly in LegendX are registered as <b>iOS</b> on Bandai's server (Android signup requires Play Integrity).<br><br>
+          <b>Playing on Android?</b><br>
+          1. Create a Lv 1 starter in Dokkan on your Android phone.<br>
+          2. Link it to Google in-game.<br>
+          3. Tap <b>+ Add &rarr; Google</b> with <b>Platform = Android</b> &mdash; LegendX farms natively on Android and keeps 100% of your stones!
+        </div>
+        <button class="btn" onclick="closeSheet()">Understood</button>
+      `);
+    } else {
+      toast(errText);
+    }
   } else if (t === 'multifarm_update') {
     renderMultiStatus(ev);
     refreshQuota();
@@ -1558,9 +1585,16 @@ function confirmDeleteSave(name) {
 
 function openAddAccountSheet() {
   const isDokkan = state.game === 'dokkan';
+  const defPlat = PLATFORM === 'ios' ? 'ios' : 'android';
+  const platOpts = (sel) => `<option value="android"${sel === 'android' ? ' selected' : ''}>Android</option><option value="ios"${sel === 'ios' ? ' selected' : ''}>iOS</option>`;
+  const gglDefPlat = isDokkan ? defPlat : 'android';
   const regionHtml = isDokkan
-    ? `<div class="field"><label>Region (Dokkan Creation)</label><select id="naRegion" class="sel" disabled><option value="gb" selected>Global (JP uses Import File)</option></select></div>`
+    ? `<div class="field"><label>Region (Dokkan Creation)</label><select id="naRegion" class="sel" disabled><option value="gb" selected>Global (JP uses Google / File Import)</option></select></div>`
     : `<div class="field"><label>Region</label><select id="naRegion" class="sel"><option value="gb">Global</option><option value="jp">Japan</option></select></div>`;
+  const freshPlatHtml = isDokkan
+    ? `<div class="field"><label>Platform (Dokkan Fresh Signup)</label><select id="naPlat" class="sel" disabled><option value="ios" selected>iOS (Fresh signup is iOS only)</option></select></div>
+       <div class="sub" style="margin-bottom:10px;color:#b45309;font-weight:600;">Playing on Android? Create a Lv 1 starter in Dokkan on your Android phone, link Google, then use the Google tab (Platform: Android) so your stones are NEVER wiped!</div>`
+    : `<div class="field"><label>Platform</label><select id="naPlat" class="sel">${platOpts(defPlat)}</select></div>`;
   openSheet(`
     <div style="font-size:18px;font-weight:900;margin-bottom:10px;">Add ${isDokkan ? 'Dokkan' : 'Legends'} Account</div>
     <div class="seg">
@@ -1573,30 +1607,32 @@ function openAddAccountSheet() {
     <div id="addPanelNew">
       <div class="field"><label>Save Name</label><input id="naName" class="inp" placeholder="my_account" autocapitalize="none" /></div>
       ${regionHtml}
-      <div class="field"><label>Platform</label><select id="naPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      ${freshPlatHtml}
       <button class="btn" onclick="submitCreateAccount()">Create Account</button>
     </div>
 
     <div id="addPanelGgl" style="display:none;">
-      <div class="sub" style="margin-bottom:10px;">Opens in-app Google Sign-In to import your ${isDokkan ? 'Dokkan (Global / JP)' : 'DB Legends (Global / JP)'} account directly onto your phone.</div>
+      <div class="sub" style="margin-bottom:8px;">Opens in-app Google Sign-In to import your ${isDokkan ? 'Dokkan (Global / JP)' : 'DB Legends (Global / JP)'} account directly onto your phone.</div>
+      <div class="sub" style="margin-bottom:10px;color:#b45309;font-weight:700;">Match your account's exact OS (Android vs iOS)! Switching iOS &harr; Android wipes all ${isDokkan ? 'Dragon Stones' : 'Chrono Crystals'}. ${isDokkan ? 'Stone-Wipe Guard will automatically stop mismatches.' : ''}</div>
       <div class="field"><label>Save Name</label><input id="gglName" class="inp" placeholder="google_main" autocapitalize="none" /></div>
       <div class="field"><label>Region</label><select id="gglReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
-      <div class="field"><label>Platform</label><select id="gglPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <div class="field"><label>Platform (Must Match Account OS)</label><select id="gglPlat" class="sel">${platOpts(gglDefPlat)}</select></div>
       <button class="btn" onclick="submitGoogleLogin()">Sign In with Google</button>
     </div>
 
     <div id="addPanelImp" style="display:none;">
       <div class="field"><label>Save Name</label><input id="impName" class="inp" placeholder="imported_save" autocapitalize="none" /></div>
       <div class="field"><label>Region</label><select id="impReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
-      <div class="field"><label>Platform</label><select id="impPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <div class="field"><label>Platform</label><select id="impPlat" class="sel">${platOpts(defPlat)}</select></div>
       <button class="btn" onclick="triggerImportFile()">Choose File (${isDokkan ? '.json / .txt' : 'ECD / .json'})</button>
     </div>
 
     <div id="addPanelBn" style="display:none;">
-      <div class="sub" style="margin-bottom:10px;">Opens in-app Bandai Namco sign-in to transfer an existing account directly onto your phone.</div>
+      <div class="sub" style="margin-bottom:8px;">Opens in-app Bandai Namco sign-in to transfer an existing account directly onto your phone.</div>
+      <div class="sub" style="margin-bottom:10px;color:#b45309;font-weight:700;">Match your account's exact OS (Android vs iOS)! Switching iOS &harr; Android wipes all Chrono Crystals.</div>
       <div class="field"><label>Save Name</label><input id="bnName" class="inp" placeholder="${isDokkan ? 'bandai_main' : 'bandaimain'}" autocapitalize="none" /></div>
       <div class="field"><label>Region</label><select id="bnReg" class="sel"><option value="gb" selected>Global</option><option value="jp">Japan</option></select></div>
-      <div class="field"><label>Platform</label><select id="bnPlat" class="sel"><option value="android" selected>Android</option><option value="ios">iOS</option></select></div>
+      <div class="field"><label>Platform (Must Match Account OS)</label><select id="bnPlat" class="sel">${platOpts(defPlat)}</select></div>
       <button class="btn" onclick="submitBandaiLogin()">Sign In with Bandai ID</button>
     </div>
   `);
@@ -1623,10 +1659,17 @@ function submitGoogleLogin() {
   if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
   const region = document.getElementById('gglReg').value;
   const platform = document.getElementById('gglPlat').value;
-  state.loadedSave = save_name;
-  closeSheet();
-  showTab('home');
-  submitAction('login_google', { save_name, region, platform });
+  const currency = state.game === 'dokkan' ? 'Dragon Stones' : 'Chrono Crystals';
+  showConfirmSheet({
+    title: 'Confirm OS (' + platform.toUpperCase() + ')',
+    body: 'Import "' + save_name + '" as ' + region.toUpperCase() + ' / ' + platform.toUpperCase() + '? Make sure ' + platform.toUpperCase() + ' matches your phone OS — switching Android ↔ iOS wipes all ' + currency + '!',
+    okText: 'Continue (' + platform.toUpperCase() + ')',
+    onOk: () => {
+      state.loadedSave = save_name;
+      showTab('home');
+      submitAction('login_google', { save_name, region, platform });
+    },
+  });
 }
 
 function linkGoogleFor(name) {
@@ -1646,7 +1689,7 @@ function submitCreateAccount() {
     : raw.replace(/[^A-Za-z0-9_-]/g, '_');
   if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
   const region = state.game === 'dokkan' ? 'gb' : document.getElementById('naRegion').value;
-  const platform = document.getElementById('naPlat').value;
+  const platform = state.game === 'dokkan' ? 'ios' : document.getElementById('naPlat').value;
   state.loadedSave = save_name;
   closeSheet();
   showTab('home');
@@ -1661,10 +1704,16 @@ function submitBandaiLogin() {
   if (!save_name) return toast(state.game === 'dbl' ? 'Use letters/numbers for DBL save name' : 'Enter a save name first');
   const region = document.getElementById('bnReg').value;
   const platform = document.getElementById('bnPlat').value;
-  state.loadedSave = save_name;
-  closeSheet();
-  showTab('home');
-  submitAction('login_bandai', { save_name, region, platform });
+  showConfirmSheet({
+    title: 'Confirm OS (' + platform.toUpperCase() + ')',
+    body: 'Import "' + save_name + '" via Bandai ID as ' + region.toUpperCase() + ' / ' + platform.toUpperCase() + '? Switching Android ↔ iOS wipes all Chrono Crystals!',
+    okText: 'Continue (' + platform.toUpperCase() + ')',
+    onOk: () => {
+      state.loadedSave = save_name;
+      showTab('home');
+      submitAction('login_bandai', { save_name, region, platform });
+    },
+  });
 }
 
 function linkBandaiFor(name) {

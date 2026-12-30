@@ -574,6 +574,16 @@ class AccountsPage(BasePage):
             self.fresh_region.addItem('Japan', 'jp')
         self.fresh_region.setCurrentIndex(0)
         self.fresh_region.blockSignals(False)
+        self.fresh_platform.blockSignals(True)
+        self.fresh_platform.clear()
+        if is_dokkan:
+            self.fresh_platform.addItem('iOS (Fresh signup is iOS only — Android: import via Google)', 'ios')
+        else:
+            self.fresh_platform.addItem('Android', 'android')
+            self.fresh_platform.addItem('iOS', 'ios')
+        self.fresh_platform.setCurrentIndex(0)
+        self.fresh_platform.blockSignals(False)
+        self._current_game_mode = 'dokkan' if is_dokkan else 'dbl'
         try:
             from . import local_saves as _local_saves
             self.saves_dir_label.setText(f'Local folder: {_local_saves.get_saves_dir("dokkan" if is_dokkan else "dbl")}')
@@ -584,8 +594,9 @@ class AccountsPage(BasePage):
             emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
             self.bandai_box.setTitle('Google Sign-In & Emulator Transfer (GB / JP)')
             self.bandai_guide.setText(
-                '• Google Import: Enter a save name, pick Region (Global/JP) & Platform, then sign in with Google directly (no emulator needed!).\n'
-                '• Google Link / Unlink: Load a Dokkan save on the left, then link or unlink it directly with Google.\n'
+                '• Google Import: Enter a save name, pick your phone\'s EXACT Region & Platform (Android vs iOS), then sign in with Google.\n'
+                '• IMPORTANT: Switching Android ↔ iOS resets Dragon Stones to 0! LegendX automatically blocks OS mismatches before transferring.\n'
+                '• Playing on Android & want a fresh farm? Create a Lv 1 starter on your Android phone, link Google, then Import with Google (Android).\n'
                 f'• Emulator ({emu_label}): You can also pull/push saves via {emu_label} below.'
             )
             self.google_import_button.show()
@@ -660,6 +671,32 @@ class AccountsPage(BasePage):
             return self.show_error(self, 'Enter a valid save name (letters and numbers only) first.')
         reg = self.bandai_region.currentData() or 'gb'
         plat = self.bandai_platform.currentData() or 'ios'
+        reg_label = self.bandai_region.currentText()
+        plat_label = self.bandai_platform.currentText()
+        is_dokkan = getattr(self, '_current_game_mode', 'dbl') == 'dokkan'
+        currency = 'Dragon Stones' if is_dokkan else 'Chrono Crystals'
+        msg = (
+            f"Save name: {save_name}\n"
+            f"Region: {reg_label}   |   Platform: {plat_label}\n\n"
+            "IMPORTANT — CHECK YOUR PLATFORM BEFORE CONTINUING:\n"
+            f"• Platform ({plat_label}) MUST match the phone OS your account is currently on.\n"
+            f"• Transferring between Android ↔ iOS wipes ALL {currency} to 0!\n"
+            + (
+                "• Stone-Wipe Guard is ON: LegendX will automatically cancel the transfer if Dokkan reports an OS mismatch.\n"
+                if is_dokkan
+                else "• Note: DB Legends Google Play Games linking is Android-only.\n"
+            )
+            + "\nContinue and open Google Sign-In?"
+        )
+        answer = QMessageBox.question(
+            self,
+            'Confirm Platform — Import with Google',
+            msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes or self._busy:
+            return None
         self.action_requested.emit('login_google', {'save_name': save_name, 'region': reg, 'platform': plat})
 
     def _unlink_google(self):

@@ -738,7 +738,34 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
-        if ('status=1003' in low and 'bandai' in low) and _can_show('bandai_1003'):
+        if '[stone_wipe_blocked:' in low and _can_show('stone_wipe_blocked', cooldown=3.0):
+            m_os = _re.search(r'\[stone_wipe_blocked:([A-Z]+)\]', str(message or ''), _re.IGNORECASE)
+            actual_os = m_os.group(1).upper() if m_os else 'the matching OS'
+            QTimer.singleShot(0, lambda os_name=actual_os: QMessageBox.warning(
+                self,
+                'Transfer Stopped — Dragon Stones Protected!',
+                f'LegendX STOPPED this transfer BEFORE moving your account so your Dragon Stones were NOT wiped!\n\n'
+                f'Why:\n'
+                f'• Dokkan reported this Google account is currently on {os_name}, which did not match the Platform you selected.\n'
+                f'• Transferring between Android ↔ iOS wipes ALL Dragon Stones to 0.\n\n'
+                f'What to do now:\n'
+                f'1. Your stones are 100% safe (no transfer happened).\n'
+                f'2. Set Platform to {os_name} in Accounts.\n'
+                f'3. Click "Import with Google" again!',
+            ))
+        elif '[dokkan_fresh_ios_only]' in low and _can_show('dokkan_fresh_ios_only', cooldown=3.0):
+            QTimer.singleShot(0, lambda: QMessageBox.information(
+                self,
+                'Android Dokkan Fresh Accounts — Keep 100% of Your Stones',
+                'Fresh Dokkan accounts created directly in LegendX are registered as iOS accounts on Bandai\'s server '
+                '(Bandai requires Google Play Integrity hardware attestation for Android signup).\n\n'
+                'If you play on Android and want to farm a fresh account with ZERO stones wiped:\n'
+                '1. Create a Lv 1 starter account inside Dokkan Battle on your Android phone or LDPlayer.\n'
+                '2. Link it to Google in-game.\n'
+                '3. In LegendX Accounts, choose Platform = Android and click "Import with Google" — '
+                'LegendX will farm natively on Android and keep 100% of your Dragon Stones!',
+            ))
+        elif ('status=1003' in low and 'bandai' in low) and _can_show('bandai_1003'):
             QTimer.singleShot(0, lambda: QMessageBox.warning(
                 self,
                 'Bandai Namco ID — Save Not Found (Error 1003)',
