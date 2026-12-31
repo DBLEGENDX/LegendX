@@ -94,6 +94,7 @@ class CloudController(QObject):
     log_message = pyqtSignal(str, str)
     backend_event = pyqtSignal(object)
     multifarm_event = pyqtSignal(object)
+    session_rehydrated = pyqtSignal(object)
     dokkan_captcha_requested = pyqtSignal(str, str)  # challenge_id, url
 
     is_cloud = True
@@ -103,7 +104,8 @@ class CloudController(QObject):
         self.game = local_saves.set_active_game(game)
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
-        self._seq = 0
+        self._seq_by_game = {'dbl': 0, 'dokkan': 0}
+        self._needs_rehydrate = True
         self._game_gen = 0
         self._polling_paused = False
         self._shutdown_done = False
@@ -152,18 +154,15 @@ class CloudController(QObject):
             threading.Thread(target=_send, name='LegendXUnload', daemon=True).start()
 
     def set_game(self, game: str):
-        """Switch active game ('dbl' or 'dokkan') and reset event cursor."""
-        prev_game = self.game
+        """Switch active game ('dbl' or 'dokkan') WITHOUT unloading the other game so DBL + Dokkan farm together."""
         new_game = local_saves.set_active_game(game)
         self.game = new_game
         with self._lock:
             self._game_gen += 1
-            self._seq = 0
             self._ready_emitted = False
             self._last_busy = None
+            self._needs_rehydrate = True
             self._allow_interactive_challenge = False
-        if prev_game and prev_game != new_game:
-            self.unload_account(game=prev_game, blocking=False)
 
     def fetch_shared_quota(self) -> dict:
         """Fetch live shared concurrency usage across DBL + Dokkan from VPS."""
@@ -192,12 +191,13 @@ class CloudController(QObject):
         return base, token, headers
 
     def reset_session(self):
-        """Reset stream cursor after Log Out / Sign In with another account."""
+        """Reset stream cursors after Log Out / Sign In with another account."""
         with self._lock:
             self._game_gen += 1
-            self._seq = 0
+            self._seq_by_game = {'dbl': 0, 'dokkan': 0}
             self._ready_emitted = False
             self._last_busy = None
+            self._needs_rehydrate = True
             self._allow_interactive_challenge = False
         if self._ip_relay is not None:
             self._ip_relay.reconnect()
@@ -207,9 +207,9 @@ class CloudController(QObject):
         while not self._stop_event.is_set():
             with self._lock:
                 paused = self._polling_paused
-                since = self._seq
                 poll_gen = self._game_gen
                 poll_game = self.game
+                since = int(self._seq_by_game.get(poll_game, 0) or 0)
             if paused:
                 time.sleep(0.2)
                 continue
@@ -238,16 +238,22 @@ class CloudController(QObject):
                 next_seq = int(data.get('next_seq') or since)
                 was_initial = (since == 0)
                 srv_busy = bool(data.get('busy'))
+                sess_state = data.get('session_state') if isinstance(data.get('session_state'), dict) else None
                 sync_busy = None
+                do_rehydrate = False
                 with self._lock:
                     if self._game_gen != poll_gen or self._polling_paused:
                         continue
-                    if next_seq > self._seq:
-                        self._seq = next_seq
+                    cur_seq = int(self._seq_by_game.get(poll_game, 0) or 0)
+                    if next_seq > cur_seq:
+                        self._seq_by_game[poll_game] = next_seq
                     emit_ready = bool(data.get('ready')) and not self._ready_emitted
                     if emit_ready:
                         self._ready_emitted = True
-                    if was_initial:
+                    if self._needs_rehydrate and sess_state is not None:
+                        self._needs_rehydrate = False
+                        do_rehydrate = True
+                    if was_initial or do_rehydrate:
                         self._last_busy = srv_busy
                         sync_busy = srv_busy
                     elif not events and not srv_busy and self._last_busy is not False:
@@ -255,6 +261,8 @@ class CloudController(QObject):
                         sync_busy = False
                 if emit_ready:
                     self.ready.emit()
+                if do_rehydrate and sess_state is not None:
+                    self.session_rehydrated.emit(sess_state)
                 if sync_busy is not None:
                     self.busy_changed.emit(sync_busy)
                 now_ts = time.time()
@@ -266,14 +274,18 @@ class CloudController(QObject):
                             'backend_event', 'log', 'busy',
                         ):
                             continue
-                        if etype in ('browser_challenge', 'save_sync'):
+                        if etype == 'browser_challenge':
                             if not self._allow_interactive_challenge:
                                 continue
                             if was_initial:
                                 ev_ts = float(ev.get('ts') or 0.0)
                                 if not ev_ts or (now_ts - ev_ts) > 12.0:
                                     continue
-                    self._dispatch_event(ev)
+                        elif etype == 'save_sync' and was_initial:
+                            ev_ts = float(ev.get('ts') or 0.0)
+                            if not ev_ts or (now_ts - ev_ts) > 12.0:
+                                continue
+                    self._dispatch_event(ev, poll_game=poll_game)
             except requests.RequestException:
                 if self._stop_event.is_set():
                     break
@@ -282,7 +294,7 @@ class CloudController(QObject):
             except Exception:
                 time.sleep(1.0)
 
-    def _dispatch_event(self, ev: dict):
+    def _dispatch_event(self, ev: dict, poll_game: str = None):
         if not isinstance(ev, dict):
             return
         etype = ev.get('type')
@@ -311,10 +323,12 @@ class CloudController(QObject):
             self.multifarm_event.emit(ev)
         elif etype == 'save_sync':
             bundle = ev.get('bundle')
-            saved_name = local_saves.unpack_save_bundle(bundle)
+            target_game = poll_game or self.game
+            saved_name = local_saves.unpack_save_bundle(bundle, game=target_game)
             if saved_name:
-                self.log_message.emit('success', f"Saved '{saved_name}' locally to {local_saves.get_saves_dir()}")
-                self.action_finished.emit('list_accounts', local_saves.list_local_saves())
+                self.log_message.emit('success', f"Saved '{saved_name}' locally to {local_saves.get_saves_dir(target_game)}")
+                if target_game == self.game:
+                    self.action_finished.emit('list_accounts', local_saves.list_local_saves())
         elif etype == 'browser_challenge':
             self._handle_browser_challenge(ev)
 
@@ -455,9 +469,10 @@ class CloudController(QObject):
 
         # Settings live 100% locally on the buyer's PC (%LOCALAPPDATA%\LegendX\settings.json)
         if send_action == 'get_settings':
-            local_cfg = load_local_settings()
+            local_cfg = load_local_settings(self.game)
             self.action_finished.emit('get_settings', local_cfg)
-            self._post_async('/api/engine/submit', {'action': 'save_settings', 'payload': {'settings': local_cfg}})
+            if not self._last_busy:
+                self._post_async('/api/engine/submit', {'action': 'save_settings', 'payload': {'settings': local_cfg}})
             return
         if send_action == 'save_settings':
             updates = data.get('settings') if isinstance(data.get('settings'), dict) else dict(data)
@@ -685,7 +700,7 @@ class CloudController(QObject):
                 return
             self._shutdown_done = True
         self._stop_event.set()
-        self.unload_account(game='all', blocking=True)
+        self.unload_account(game=self.game, blocking=True)
         if self._ip_relay is not None:
             self._ip_relay.stop()
         try:

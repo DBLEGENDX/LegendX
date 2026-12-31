@@ -580,25 +580,33 @@ class MainWindow(QMainWindow):
             visual._render_selected()
 
     def show_game_hub(self):
-        """Show the ultra-minimal embedded Game Hub inside this single window."""
+        """Show the embedded Game Hub WITHOUT unloading active farms so DBL & Dokkan run together!"""
         if hasattr(self.controller, 'set_polling_paused'):
             self.controller.set_polling_paused(True)
-        if hasattr(self.controller, 'unload_account'):
-            self.controller.unload_account(game='all', blocking=False)
-        self._reset_account_ui()
         self.game_badge.hide()
         self.switch_game_button.hide()
         self.logout_button.show()
         self.language_combo.hide()
         self.mode_stack.setCurrentIndex(0)
+        # Refresh live running badges on the LEGENDS / DOKKAN Hub tiles asynchronously
+        if hasattr(self.controller, 'fetch_shared_quota') and hasattr(self, 'hub_view'):
+            import threading as _th
+            def _fetch_hub_badges():
+                try:
+                    q = self.controller.fetch_shared_quota()
+                    if isinstance(q, dict) and q:
+                        QTimer.singleShot(0, lambda data=q: self.hub_view.update_live_status(data))
+                except Exception:
+                    pass
+            _th.Thread(target=_fetch_hub_badges, name='LegendXHubBadges', daemon=True).start()
 
     def _on_hub_game_selected(self, game: str):
         self._reset_account_ui()
         if hasattr(self.controller, 'set_game'):
             self.controller.set_game(game)
+        self.apply_game_mode(game)
         if hasattr(self.controller, 'set_polling_paused'):
             self.controller.set_polling_paused(False)
-        self.apply_game_mode(game)
         self.game_badge.show()
         self.switch_game_button.show()
         self.logout_button.show()
@@ -636,6 +644,8 @@ class MainWindow(QMainWindow):
                 self.pages['accounts'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             if hasattr(self.pages['farm'], 'set_game_mode'):
                 self.pages['farm'].set_game_mode('dokkan' if is_dokkan else 'dbl')
+            if hasattr(self.pages['multifarm'], 'set_game_mode'):
+                self.pages['multifarm'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             self.pages['multifarm'].set_accounts(saves)
             cfg = _cc_mod.load_local_settings('dokkan' if is_dokkan else 'dbl')
             self.pages['settings'].set_settings(cfg)
@@ -678,7 +688,41 @@ class MainWindow(QMainWindow):
         self.controller.log_message.connect(self._on_log_message)
         if hasattr(self.controller, 'dokkan_captcha_requested'):
             self.controller.dokkan_captcha_requested.connect(self._on_dokkan_captcha_requested)
+        if hasattr(self.controller, 'session_rehydrated'):
+            self.controller.session_rehydrated.connect(self._on_session_rehydrated)
         self.controller.backend_event.connect(self._on_backend_event)
+
+    def _on_session_rehydrated(self, state):
+        """Restore live connected account, farming status, and active Multi-Farm rows after Switch Game."""
+        if not isinstance(state, dict):
+            return None
+        active_game = str(getattr(self.controller, 'game', 'dbl') or 'dbl').strip().lower()
+        if str(state.get('game') or '').strip().lower() != active_game:
+            return None
+        sname = str(state.get('save_name') or '').strip()
+        loaded = bool(state.get('loaded'))
+        busy = bool(state.get('busy'))
+        summary = state.get('summary') if isinstance(state.get('summary'), dict) else None
+        if sname:
+            self._loaded_save_name = sname
+        if loaded:
+            self._set_connected(True)
+            if summary:
+                self._apply_account_summary(summary)
+            elif not busy:
+                self._request_account_summary()
+        self._on_busy(busy)
+        act = str(state.get('current_action') or '').strip()
+        if busy and act in self.FARM_ACTIONS:
+            self._status_key = 'status.farming'
+            self._refresh_status_text()
+            self.pages['farm'].begin_tracking(act, account_name=sname, partner_name='', partner_cc=0)
+        mf = self.pages.get('multifarm')
+        if mf is not None:
+            if hasattr(mf, 'sync_cloud_state'):
+                mf.sync_cloud_state(state.get('mf_workers'), state.get('mf_queued'))
+            if busy and sname and hasattr(mf, 'set_single_farm_status'):
+                mf.set_single_farm_status(sname, state='running', status_text='Farming', activity=f'Running {act or "Farming"}…')
 
     def _on_log_message(self, level, message):
         """Show every engine line and retain it for the next diagnosis."""

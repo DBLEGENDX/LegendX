@@ -189,6 +189,63 @@ class MultiFarmPage(BasePage):
         root.addWidget(table_box, 1)
 
     # ------------------------------------------------------------------ public
+    def set_game_mode(self, game: str):
+        """Adapt Multi-Farm table headers, modes, and local view cache when switching DBL <-> Dokkan
+        WITHOUT stopping cloud workers running in the other game."""
+        is_dokkan = str(game or 'dbl').strip().lower() == 'dokkan'
+        self._workers.clear()
+        self._queue.clear()
+        self._single_active_saves = set()
+        hdr_item = self.table.horizontalHeaderItem(6)
+        if hdr_item is not None:
+            hdr_item.setText('Stones' if is_dokkan else 'CC')
+        cur_mode = self.mode_combo.currentData()
+        self.mode_combo.blockSignals(True)
+        self.mode_combo.clear()
+        for key, label in MODES:
+            if is_dokkan and key in ('raid_auto', 'coop_auto'):
+                continue
+            self.mode_combo.addItem(label, key)
+        idx = self.mode_combo.findData(cur_mode)
+        self.mode_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.mode_combo.blockSignals(False)
+        self._update_summary()
+
+    def sync_cloud_state(self, mf_workers: dict = None, mf_queued: list = None):
+        """Rehydrate active Multi-Farm rows from the VPS when switching back into a running game."""
+        workers = mf_workers if isinstance(mf_workers, dict) else {}
+        queued = list(mf_queued or [])
+        for sname in queued:
+            save_name = str(sname or '').strip()
+            if not save_name:
+                continue
+            if save_name not in self._workers:
+                self._workers[save_name] = _WorkerHandle(save_name, 'cloud', None, '')
+            row = self._row_by_save.get(save_name)
+            if row is not None:
+                self._set_status_cell(row, 'queued', 'Cloud Queued')
+                self._set_cell(row, 7, 'Queued on LegendX Cloud…')
+        for save_name, info in workers.items():
+            if not save_name or not isinstance(info, dict):
+                continue
+            handle = self._workers.get(save_name)
+            if handle is None:
+                handle = _WorkerHandle(save_name, 'cloud', None, '')
+                self._workers[save_name] = handle
+            handle.cleared = int(info.get('cleared') or 0)
+            handle.cc_gained = int(info.get('cc_gained') or 0)
+            if info.get('cc') is not None:
+                handle.cc = info.get('cc')
+            row = self._row_by_save.get(save_name)
+            if row is not None:
+                st_key = str(info.get('status') or 'running')
+                self._set_status_cell(row, st_key, 'Farming' if st_key == 'running' else st_key.capitalize())
+                self._set_cell(row, 4, str(info.get('stage') or '—'))
+                self._set_cell(row, 5, str(handle.cleared))
+                self._render_cc_cell(row, handle)
+                self._set_cell(row, 7, str(info.get('message') or 'Running on LegendX Cloud…'))
+        self._update_summary()
+
     def set_busy(self, busy):
         # Multi-farm runs in independent subprocesses, so single-account busy
         # state must not lock out Multi-Farm controls.

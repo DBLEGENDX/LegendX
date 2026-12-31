@@ -88,6 +88,32 @@ class _MinimalGameTile(QFrame):
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
+        self.status_badge = QLabel('', self)
+        self.status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_badge.setStyleSheet(
+            'background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;'
+            'border-radius: 999px; padding: 3px 12px; font-size: 11px; font-weight: 800;'
+        )
+        self.status_badge.hide()
+        lay.addWidget(self.status_badge, alignment=Qt.AlignmentFlag.AlignCenter)
+
+    def set_status_badge(self, text: str = '', active: bool = False):
+        if text:
+            self.status_badge.setText(str(text))
+            if active:
+                self.status_badge.setStyleSheet(
+                    'background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;'
+                    'border-radius: 999px; padding: 3px 12px; font-size: 11px; font-weight: 800;'
+                )
+            else:
+                self.status_badge.setStyleSheet(
+                    'background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;'
+                    'border-radius: 999px; padding: 3px 12px; font-size: 11px; font-weight: 700;'
+                )
+            self.status_badge.show()
+        else:
+            self.status_badge.hide()
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self._game)
@@ -136,13 +162,39 @@ class GameHubView(QWidget):
         dbl_tile.clicked.connect(self.game_selected.emit)
         dokkan_tile = _MinimalGameTile('dokkan', 'dragon_stone.png', 'DOKKAN', self)
         dokkan_tile.clicked.connect(self.game_selected.emit)
+        self._tiles = {'dbl': dbl_tile, 'dokkan': dokkan_tile}
 
         tiles.addWidget(dbl_tile)
         tiles.addWidget(dokkan_tile)
         tiles.addStretch(1)
         root.addLayout(tiles)
 
+        self.hint_label = QLabel('Farm both Legends & Dokkan at the same time — switching games keeps active farms running!', self)
+        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hint_label.setStyleSheet('color: #64748b; font-size: 12px; font-weight: 600;')
+        root.addWidget(self.hint_label)
+
         root.addStretch(1)
+
+    def update_live_status(self, quota_info: dict):
+        if not isinstance(quota_info, dict):
+            return
+        for game_key in ('dbl', 'dokkan'):
+            tile = self._tiles.get(game_key)
+            if tile is None:
+                continue
+            st = quota_info.get(game_key) if isinstance(quota_info.get(game_key), dict) else {}
+            used = int(quota_info.get(f'used_{game_key}') or st.get('active_count') or 0)
+            busy = bool(st.get('busy'))
+            loaded = bool(st.get('loaded'))
+            sname = str(st.get('save_name') or '').strip()
+            if used > 0 or busy:
+                n = max(1, used)
+                tile.set_status_badge(f'● FARMING ({n} active)', active=True)
+            elif loaded and sname:
+                tile.set_status_badge(f'Connected: {sname}', active=False)
+            else:
+                tile.set_status_badge('', active=False)
 
 
 class GameHubDialog(QDialog):

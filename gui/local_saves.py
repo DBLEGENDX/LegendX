@@ -80,11 +80,11 @@ def set_saves_dir(path, game: str = None) -> Path:
     return target
 
 
-def _safe_save_dir(save_name: str):
+def _safe_save_dir(save_name: str, game: str = None):
     name = str(save_name or '').strip()
     if not SAFE_NAME_RE.match(name):
         return None
-    root = get_saves_dir().resolve()
+    root = get_saves_dir(game).resolve()
     cand = (root / name).resolve()
     if cand.parent != root:
         return None
@@ -204,14 +204,14 @@ def pack_save_bundle(save_name: str) -> dict:
     return {'name': save_dir.name, 'files': files}
 
 
-def unpack_save_bundle(bundle: dict) -> str:
+def unpack_save_bundle(bundle: dict, game: str = None) -> str:
     if not isinstance(bundle, dict):
         return ''
     save_name = str(bundle.get('name') or '').strip()
     files = bundle.get('files') or {}
     if not save_name or not isinstance(files, dict):
         return ''
-    save_dir = _safe_save_dir(save_name)
+    save_dir = _safe_save_dir(save_name, game=game)
     if save_dir is None:
         return ''
     save_dir.mkdir(parents=True, exist_ok=True)

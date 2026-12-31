@@ -592,11 +592,12 @@ class AccountsPage(BasePage):
         if is_dokkan:
             import sys as _sys
             emu_label = 'MuMu Player' if _sys.platform == 'darwin' else 'LDPlayer 14'
-            self.bandai_box.setTitle('Google Sign-In & Emulator Transfer (GB / JP)')
+            self.bandai_box.setTitle('Google Sign-In & Emulator Transfer (Global 6.7.5 & Japan 6.7.6 LIVE)')
             self.bandai_guide.setText(
-                '• Google Import: Enter a save name, pick your phone\'s EXACT Region & Platform (Android vs iOS), then sign in with Google.\n'
+                '• Dokkan Global (6.7.5) & Japan (6.7.6) are BOTH live! Pick Region = Global or Japan below to import via Google or File.\n'
+                '• Google Import: Enter a save name, pick your phone\'s EXACT Region (Global/Japan) & Platform (Android vs iOS), then sign in with Google.\n'
                 '• IMPORTANT: Switching Android ↔ iOS resets Dragon Stones to 0! LegendX automatically blocks OS mismatches before transferring.\n'
-                '• Playing on Android & want a fresh farm? Create a Lv 1 starter on your Android phone, link Google, then Import with Google (Android).\n'
+                '• Fresh JP or Android starter? Create a Lv 1 account in Dokkan on your phone/emulator, link Google, then Import with Google here.\n'
                 f'• Emulator ({emu_label}): You can also pull/push saves via {emu_label} below.'
             )
             self.google_import_button.show()

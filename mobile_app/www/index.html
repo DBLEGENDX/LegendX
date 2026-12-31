@@ -395,17 +395,19 @@
 
     <button class="hub-tile" onclick="selectGame('dbl')">
       <div class="hub-icon"><img src="assets/chrono_crystal.webp" alt="CC" /></div>
-      <div>
+      <div style="flex:1;min-width:0;">
         <div class="hub-title">LEGENDS</div>
         <div class="hub-sub">Dragon Ball Legends &bull; Chrono Crystals</div>
+        <div id="hubBadgeDbl" class="sub" style="margin-top:4px;font-weight:800;color:#047857;display:none;"></div>
       </div>
     </button>
 
     <button class="hub-tile" onclick="selectGame('dokkan')">
       <div class="hub-icon"><img src="assets/dragon_stone.png" alt="DS" /></div>
-      <div>
+      <div style="flex:1;min-width:0;">
         <div class="hub-title">DOKKAN</div>
-        <div class="hub-sub">DBZ Dokkan Battle &bull; Dragon Stones</div>
+        <div class="hub-sub">DBZ Dokkan Battle &bull; Global 6.7.5 &amp; JP 6.7.6</div>
+        <div id="hubBadgeDokkan" class="sub" style="margin-top:4px;font-weight:800;color:#047857;display:none;"></div>
       </div>
     </button>
   </div>
@@ -684,7 +686,7 @@
             <span class="badge ok">ACTIVE</span>
           </div>
           <div class="setting-row">
-            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.10</div></div>
+            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.11</div></div>
             <button class="btn ghost sm" onclick="checkMobileUpdate(true)">Check Update</button>
           </div>
         </div>
@@ -729,7 +731,7 @@
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = '2.0.10';
+const APP_VERSION = '2.0.11';
 const SERVER_URL = 'https://94.130.238.182:8787';
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PLATFORM = IS_IOS ? 'ios' : 'android';
@@ -753,6 +755,8 @@ const state = {
   loadedSave: '',
   busy: false,
   cursor: 0,
+  cursors: { dbl: 0, dokkan: 0 },
+  needsRehydrate: true,
   pollActive: false,
   pollTimer: null,
   events: [],
@@ -1168,6 +1172,33 @@ function enterHub() {
   syncSavesFromPhoneFolder('dbl');
   syncSavesFromPhoneFolder('dokkan');
   showScreen('scrHub');
+  refreshHubLiveBadges();
+}
+
+async function refreshHubLiveBadges() {
+  if (!state.token) return;
+  try {
+    const q = await api('/api/engine/quota', { timeoutMs: 6000 });
+    const updateBadge = (elId, key) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const st = (q && q[key]) || {};
+      const used = Number((q && q['used_' + key]) || st.active_count || 0);
+      if (used > 0 || st.busy) {
+        el.textContent = '● FARMING IN BACKGROUND (' + Math.max(1, used) + ' active)';
+        el.style.color = '#047857';
+        el.style.display = 'block';
+      } else if (st.loaded && st.save_name) {
+        el.textContent = '● Connected: ' + st.save_name;
+        el.style.color = '#475569';
+        el.style.display = 'block';
+      } else {
+        el.style.display = 'none';
+      }
+    };
+    updateBadge('hubBadgeDbl', 'dbl');
+    updateBadge('hubBadgeDokkan', 'dokkan');
+  } catch {}
 }
 
 function selectGame(game) {
@@ -1175,6 +1206,7 @@ function selectGame(game) {
   localStorage.setItem('lx_game', state.game);
   state.loadedSave = '';
   state.busy = false;
+  state.needsRehydrate = true;
   state.events = [];
   state.banners = [];
   state.roster = [];
@@ -1208,7 +1240,7 @@ function selectGame(game) {
 }
 
 function backToHub() {
-  api('/api/engine/unload', { method: 'POST', body: JSON.stringify({ game: 'all' }) }).catch(() => {});
+  // Never unload active farms when switching games — lets Legends & Dokkan farm simultaneously!
   enterHub();
 }
 
@@ -1349,20 +1381,39 @@ function refreshAccountSummary(showToast = false) {
 function startEventsPolling() {
   stopEventsPolling();
   state.pollActive = true;
-  state.cursor = 0;
+  const pollGame = state.game;
+  state.cursor = Number((state.cursors && state.cursors[pollGame]) || 0);
   const loop = async () => {
-    if (!state.pollActive || !state.token) return;
+    if (!state.pollActive || !state.token || state.game !== pollGame) return;
     try {
-      const data = await api('/api/engine/events?since=' + state.cursor + '&wait=1.5&game=' + encodeURIComponent(state.game), { timeoutMs: 12000 });
+      const data = await api('/api/engine/events?since=' + state.cursor + '&wait=1.5&game=' + encodeURIComponent(pollGame), { timeoutMs: 12000 });
+      if (state.game !== pollGame) return;
       const nextSeq = data.next_seq != null ? data.next_seq : data.cursor;
-      if (nextSeq != null) state.cursor = Math.max(state.cursor, Number(nextSeq) || 0);
+      if (nextSeq != null) {
+        state.cursor = Math.max(state.cursor, Number(nextSeq) || 0);
+        if (state.cursors) state.cursors[pollGame] = state.cursor;
+      }
+      if (state.needsRehydrate && data.session_state && typeof data.session_state === 'object') {
+        state.needsRehydrate = false;
+        const ss = data.session_state;
+        if (ss.save_name) state.loadedSave = String(ss.save_name);
+        state.busy = Boolean(ss.busy);
+        if (ss.loaded) {
+          applySummary(Object.assign({ loaded: true }, ss.summary || {}));
+          renderSaves();
+        }
+        updateActionButtons();
+      }
       const batch = data.events || [];
       batch.forEach(ev => {
-        if (ev && ev.seq != null) state.cursor = Math.max(state.cursor, Number(ev.seq) || 0);
+        if (ev && ev.seq != null) {
+          state.cursor = Math.max(state.cursor, Number(ev.seq) || 0);
+          if (state.cursors) state.cursors[pollGame] = state.cursor;
+        }
         handleEngineEvent(ev);
       });
     } catch {}
-    if (state.pollActive) state.pollTimer = setTimeout(loop, 250);
+    if (state.pollActive && state.game === pollGame) state.pollTimer = setTimeout(loop, 250);
   };
   loop();
 }
