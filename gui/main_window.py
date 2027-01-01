@@ -837,6 +837,17 @@ class MainWindow(QMainWindow):
                 '4. If 2FA took >60s, the login token expired — click Import again to retry.\n\n'
                 'Tip (Android): You can also import directly with your ECD file in Accounts (no Bandai ID or 24h cooldown!).',
             ))
+        elif '[online_restricted:cr031400]' in low and _can_show('online_restricted_31400'):
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self,
+                'Online Matchmaking Restricted (CR031400)',
+                'Bandai returned Error CR031400 (online matchmaking restriction on Raids / Co-Op / PvP).\n\n'
+                'LegendX stopped Raid/Co-Op immediately and logged out the partner account to keep both saves safe.\n\n'
+                'What to do:\n'
+                '• Do NOT keep retrying Raids, Co-Op, or PvP right now.\n'
+                '• Wait at least 24 hours (or until daily/PvP reset) and check in-game News/PvP.\n'
+                '• Keep Raid sessions moderate (25–100 clears with breaks) — Safe Raid Guard is now active automatically.',
+            ))
         elif '[coop_locked:' in low and _can_show('coop_locked_32764'):
             m_acct = _re.search(r'\[coop_locked:([^\]]+)\]', str(message or ''), _re.IGNORECASE)
             locked_acct = (

@@ -794,15 +794,20 @@ class FarmPage(BasePage):
         modes.setColumnStretch(0, 1)
         modes.setColumnStretch(1, 1)
         controls_root.addWidget(modes_card)
-        self.raid_box = QGroupBox('Shared-Boss Raid Auto (Select Raid & Continuous Auto-Reconnect)')
+        self.raid_box = QGroupBox('Shared-Boss Raid Auto (Safe Raid Guard — Select Raid)')
         raid_layout = row_layout(self.raid_box)
         self.raid_selector = QComboBox()
         self.raid_selector.addItem('All Active Raids (Auto)', None)
         self.raid_scan_btn = self.bind_action(ActionButton('Scan Raids', 'refresh'), 'list_active_raids')
         self.raid_runs = QSpinBox()
-        self.raid_runs.setRange(1, 9999)
-        self.raid_runs.setValue(50)
-        self.raid_continuous = QCheckBox('Continuous (until Stop)')
+        self.raid_runs.setRange(1, 150)
+        self.raid_runs.setValue(25)
+        self.raid_continuous = QCheckBox('Safe Continuous (max 150)')
+        self.raid_continuous.setToolTip(
+            'Safe Raid Guard active: 18–30s realistic combat duration, randomized damage, '
+            'clean room teardown, automatic 2-min cooldown breaks every 25 clears, and a 150-clear session cap '
+            'to protect both accounts from Bandai online/PvP restrictions.'
+        )
         self.raid_continuous.toggled.connect(lambda on: self.raid_runs.setEnabled(not on))
         raid_start_btn = self.bind_action(ActionButton('Start Raid', 'play', accent=True), 'run_raid_auto', self._raid_payload)
         raid_layout.addWidget(QLabel('Raid'))
@@ -891,10 +896,29 @@ class FarmPage(BasePage):
 
     def _raid_payload(self):
         continuous = bool(self.raid_continuous.isChecked())
+        runs_val = int(self.raid_runs.value())
+        if continuous or runs_val > 50:
+            ans = QMessageBox.question(
+                self,
+                'Safe Raid Guard — Account Protection Notice',
+                'You are starting a high-volume Shared-Boss Raid session '
+                f'({"Safe Continuous up to 150 clears" if continuous else f"{runs_val} clears"}).\n\n'
+                'Safe Raid Guard is ON automatically:\n'
+                '• 18–30s realistic combat timing + randomized boss damage\n'
+                '• Clean FriendMatch room teardown (no server spam)\n'
+                '• Automatic ~2 min cooldown break every 25 clears\n'
+                '• Hard safety stop at 150 clears per session\n\n'
+                'Tip: Avoid marathon Raid sessions on your main account — split farming across days/sessions.\n\n'
+                'Continue?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return None
         rid = self.raid_selector.currentData()
         return {
             'raid_id': rid,
-            'max_battles': 0 if continuous else int(self.raid_runs.value()),
+            'max_battles': 0 if continuous else runs_val,
             'continuous': continuous,
             'auto_exchange_cc': True,
         }
