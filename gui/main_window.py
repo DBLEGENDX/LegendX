@@ -594,7 +594,7 @@ class MainWindow(QMainWindow):
         self.language_combo.hide()
         self.mode_stack.setCurrentIndex(0)
         if hasattr(self, '_discord_rpc'):
-            self._discord_rpc.update('LegendX Hub • Game Selector', 'Db Legends & Dokkan Farm Bot')
+            self._discord_rpc.update('LegendX Hub • legendx.site', 'Db Legends & Dokkan Farm Bot')
         # Refresh live running badges on the LEGENDS / DOKKAN Hub tiles asynchronously
         if hasattr(self.controller, 'fetch_shared_quota') and hasattr(self, 'hub_view'):
             import threading as _th

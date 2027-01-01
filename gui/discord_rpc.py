@@ -30,8 +30,9 @@ OP_HANDSHAKE = 0
 OP_FRAME = 1
 OP_CLOSE = 2
 
-DEFAULT_DISCORD_CLIENT_ID = ''
+DEFAULT_DISCORD_CLIENT_ID = '1580825431861629000'
 SITE_URL = 'https://legendx.site'
+DISCORD_INVITE_URL = 'https://discord.gg/JTdmWxTU9P'
 LOGO_IMAGE_URL = 'https://legendx.site/assets/logo.png'
 APP_DISPLAY_NAME = 'LegendX: Db Legends & Dokkan Farm Bot'
 
@@ -49,20 +50,26 @@ def build_set_activity_payload(
     large_image: str = LOGO_IMAGE_URL,
     large_text: str = APP_DISPLAY_NAME,
     site_url: str = SITE_URL,
+    discord_url: str = DISCORD_INVITE_URL,
     pid: int | None = None,
 ) -> dict:
-    """Build a Discord IPC SET_ACTIVITY JSON frame."""
+    """Build a Discord IPC SET_ACTIVITY JSON frame with clickable URLs & buttons."""
+    url_clean = str(site_url or SITE_URL)
+    buttons = [{'label': 'Visit LegendX.site', 'url': url_clean}]
+    if discord_url:
+        buttons.append({'label': 'Join LegendX Discord', 'url': str(discord_url)})
     activity: dict = {
         'details': str(details or APP_DISPLAY_NAME)[:128],
-        'state': str(state or 'Db Legends & Dokkan Farm Bot')[:128],
+        'details_url': url_clean,
+        'state': str(state or 'Db Legends & Dokkan Farm Bot • legendx.site')[:128],
+        'state_url': url_clean,
         'timestamps': {'start': int(start_ts)},
         'assets': {
             'large_image': str(large_image or LOGO_IMAGE_URL),
             'large_text': str(large_text or APP_DISPLAY_NAME)[:128],
+            'large_url': url_clean,
         },
-        'buttons': [
-            {'label': 'Visit LegendX.site', 'url': str(site_url or SITE_URL)},
-        ],
+        'buttons': buttons,
         'instance': False,
     }
     return {
