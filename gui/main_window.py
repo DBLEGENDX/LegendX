@@ -594,7 +594,7 @@ class MainWindow(QMainWindow):
         self.language_combo.hide()
         self.mode_stack.setCurrentIndex(0)
         if hasattr(self, '_discord_rpc'):
-            self._discord_rpc.update('LegendX Hub • legendx.site', 'Db Legends & Dokkan Farm Bot')
+            self._discord_rpc.update('Dragon Ball Legends & Dokkan Bot', 'legendx.site')
         # Refresh live running badges on the LEGENDS / DOKKAN Hub tiles asynchronously
         if hasattr(self.controller, 'fetch_shared_quota') and hasattr(self, 'hub_view'):
             import threading as _th
@@ -662,8 +662,8 @@ class MainWindow(QMainWindow):
             pass
         if hasattr(self, '_discord_rpc'):
             self._discord_rpc.update(
-                'DBZ Dokkan Battle' if is_dokkan else 'Dragon Ball Legends',
-                'Ready to Farm • legendx.site',
+                'Dragon Ball Legends & Dokkan Bot',
+                'DBZ Dokkan Battle • legendx.site' if is_dokkan else 'Dragon Ball Legends • legendx.site',
             )
         self._reset_account_ui()
 
@@ -1119,8 +1119,8 @@ class MainWindow(QMainWindow):
                     'automissions': 'Missions Farm',
                 }
                 self._discord_rpc.update(
-                    f"Farming {'DBZ Dokkan' if is_dk else 'DB Legends'}",
-                    f"{pretty_map.get(action, 'Auto Farming')} • legendx.site",
+                    'Dragon Ball Legends & Dokkan Bot',
+                    f"{'Dokkan' if is_dk else 'DB Legends'} • {pretty_map.get(action, 'Auto Farming')}",
                 )
             mf = self.pages.get('multifarm')
             if mf is not None and hasattr(mf, 'set_single_farm_status') and host_name:
@@ -1154,8 +1154,8 @@ class MainWindow(QMainWindow):
             if hasattr(self, '_discord_rpc'):
                 is_dk = str(getattr(self.controller, 'game', 'dbl')).lower() == 'dokkan'
                 self._discord_rpc.update(
-                    'DBZ Dokkan Battle' if is_dk else 'Dragon Ball Legends',
-                    'Ready to Farm • legendx.site',
+                    'Dragon Ball Legends & Dokkan Bot',
+                    'DBZ Dokkan Battle • legendx.site' if is_dk else 'Dragon Ball Legends • legendx.site',
                 )
         if action == 'list_accounts':
             self.pages['accounts'].set_accounts(result)
@@ -1360,8 +1360,8 @@ class MainWindow(QMainWindow):
             if hasattr(self, '_discord_rpc'):
                 is_dk = str(getattr(self.controller, 'game', 'dbl')).lower() == 'dokkan'
                 self._discord_rpc.update(
-                    'DBZ Dokkan Battle' if is_dk else 'Dragon Ball Legends',
-                    'Ready to Farm • legendx.site',
+                    'Dragon Ball Legends & Dokkan Bot',
+                    'DBZ Dokkan Battle • legendx.site' if is_dk else 'Dragon Ball Legends • legendx.site',
                 )
         err_text = str(message or '')
         user_account_actions = self.FARM_ACTIONS | {

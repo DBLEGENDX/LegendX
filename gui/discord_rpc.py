@@ -32,9 +32,8 @@ OP_CLOSE = 2
 
 DEFAULT_DISCORD_CLIENT_ID = '1580825431861629000'
 SITE_URL = 'https://legendx.site'
-DISCORD_INVITE_URL = 'https://discord.gg/JTdmWxTU9P'
 LOGO_IMAGE_URL = 'https://legendx.site/assets/logo.png'
-APP_DISPLAY_NAME = 'LegendX: Db Legends & Dokkan Farm Bot'
+APP_DISPLAY_NAME = 'Dragon Ball Legends & Dokkan Bot'
 
 
 def encode_ipc_frame(opcode: int, payload: dict) -> bytes:
@@ -50,18 +49,15 @@ def build_set_activity_payload(
     large_image: str = LOGO_IMAGE_URL,
     large_text: str = APP_DISPLAY_NAME,
     site_url: str = SITE_URL,
-    discord_url: str = DISCORD_INVITE_URL,
     pid: int | None = None,
 ) -> dict:
-    """Build a Discord IPC SET_ACTIVITY JSON frame with clickable URLs & buttons."""
+    """Build a Discord IPC SET_ACTIVITY JSON frame with clickable Purchase button & URLs."""
     url_clean = str(site_url or SITE_URL)
-    buttons = [{'label': 'Visit LegendX.site', 'url': url_clean}]
-    if discord_url:
-        buttons.append({'label': 'Join LegendX Discord', 'url': str(discord_url)})
     activity: dict = {
+        'type': 0,
         'details': str(details or APP_DISPLAY_NAME)[:128],
         'details_url': url_clean,
-        'state': str(state or 'Db Legends & Dokkan Farm Bot • legendx.site')[:128],
+        'state': str(state or 'legendx.site')[:128],
         'state_url': url_clean,
         'timestamps': {'start': int(start_ts)},
         'assets': {
@@ -69,7 +65,9 @@ def build_set_activity_payload(
             'large_text': str(large_text or APP_DISPLAY_NAME)[:128],
             'large_url': url_clean,
         },
-        'buttons': buttons,
+        'buttons': [
+            {'label': 'Purchase', 'url': url_clean},
+        ],
         'instance': False,
     }
     return {
@@ -244,8 +242,8 @@ class DiscordRPCClient:
             or DEFAULT_DISCORD_CLIENT_ID
         ).strip()
         self._start_ts = int(time.time())
-        self._details = 'LegendX Hub'
-        self._state = 'Db Legends & Dokkan Farm Bot'
+        self._details = APP_DISPLAY_NAME
+        self._state = 'legendx.site'
         self._dirty = True
         self._transport = _IPCTransport()
         self._thread: threading.Thread | None = None
