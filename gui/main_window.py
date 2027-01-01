@@ -20,6 +20,7 @@ from . resources import icon
 from . resources import resource_path
 from . widgets import LogPanel
 from . ambient_orbs import FloatingOrbsOverlay
+from . discord_rpc import DiscordRPCClient
 from . game_hub import GameHubView
 
 I18N_SKIP = '_i18n_skip'
@@ -98,7 +99,7 @@ class MainWindow(QMainWindow):
     license_logout_requested = pyqtSignal()
     switch_game_requested = pyqtSignal()
     subscription_info_requested = pyqtSignal()
-    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_raid_auto', 'run_stage_repeated', 'run_story'}
+    FARM_ACTIONS = {'automissions', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_gems_farm', 'run_raid_auto', 'run_stage_repeated', 'run_story'}
     ACCOUNT_LOAD_ACTIONS = frozenset({'create_fresh_account', 'load_account', 'load_ecd_file', 'login_bandai', 'login_google'})
     # (internal key, icon, page class, translation key)
     PAGE_DEFINITIONS = (('home', 'home', HomePage, 'nav.home'), ('accounts', 'account', AccountsPage, 'nav.accounts'), ('farm', 'farm', FarmPage, 'nav.farm'), ('multifarm', 'farm', MultiFarmPage, 'nav.multifarm'), ('missions', 'mission', MissionsPage, 'nav.missions'), ('teams', 'team', VisualTeamsPage, 'nav.teams'), ('summons', 'summon', SummonsPage, 'nav.summons'), ('settings', 'settings', SettingsPage, 'nav.settings'))
@@ -196,6 +197,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.pages['accounts'].info_button.clicked.connect(self._show_account_info)
+        if hasattr(self.pages['farm'], 'dokkan_shop_requested') and hasattr(self.pages['teams'], 'open_shop_dialog'):
+            self.pages['farm'].dokkan_shop_requested.connect(self.pages['teams'].open_shop_dialog)
         self.pages['farm'].monitor.setProperty(I18N_SKIP, True)
         self.pages['home'].player.setProperty(I18N_SKIP, True)
         self.splitter.addWidget(self.stack)
@@ -237,6 +240,8 @@ class MainWindow(QMainWindow):
         self._account_timer.setInterval(30000)
         self._account_timer.timeout.connect(self._refresh_account_idle)
         self._account_timer.start()
+        self._discord_rpc = DiscordRPCClient()
+        self._discord_rpc.start_async()
 
     # ------------------------------------------------------------------ layout
     def _build_telemetry_panel(self):
@@ -588,6 +593,8 @@ class MainWindow(QMainWindow):
         self.logout_button.show()
         self.language_combo.hide()
         self.mode_stack.setCurrentIndex(0)
+        if hasattr(self, '_discord_rpc'):
+            self._discord_rpc.update('LegendX Hub • Game Selector', 'Db Legends & Dokkan Farm Bot')
         # Refresh live running badges on the LEGENDS / DOKKAN Hub tiles asynchronously
         if hasattr(self.controller, 'fetch_shared_quota') and hasattr(self, 'hub_view'):
             import threading as _th
@@ -644,6 +651,8 @@ class MainWindow(QMainWindow):
                 self.pages['accounts'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             if hasattr(self.pages['farm'], 'set_game_mode'):
                 self.pages['farm'].set_game_mode('dokkan' if is_dokkan else 'dbl')
+            if hasattr(self.pages['teams'], 'set_game_mode'):
+                self.pages['teams'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             if hasattr(self.pages['multifarm'], 'set_game_mode'):
                 self.pages['multifarm'].set_game_mode('dokkan' if is_dokkan else 'dbl')
             self.pages['multifarm'].set_accounts(saves)
@@ -651,6 +660,11 @@ class MainWindow(QMainWindow):
             self.pages['settings'].set_settings(cfg)
         except Exception:
             pass
+        if hasattr(self, '_discord_rpc'):
+            self._discord_rpc.update(
+                'DBZ Dokkan Battle' if is_dokkan else 'Dragon Ball Legends',
+                'Ready to Farm • legendx.site',
+            )
         self._reset_account_ui()
 
     def _restore_layout(self):
@@ -1079,6 +1093,24 @@ class MainWindow(QMainWindow):
             self._single_cleared_count = 0
             # Show ONLY the solo farming account initially; partner appears live ONLY while Co-Op/Raid connects!
             self.pages['farm'].begin_tracking(action, account_name=host_name, partner_name='', partner_cc=0)
+            if hasattr(self, '_discord_rpc'):
+                is_dk = str(getattr(self.controller, 'game', 'dbl')).lower() == 'dokkan'
+                pretty_map = {
+                    'run_all_farm': 'Full Auto Farm',
+                    'run_story': 'Story Farm',
+                    'run_events': 'Events Farm',
+                    'run_boss_rush': 'Boss Rush / EZA',
+                    'run_raid_auto': 'Shared-Boss Raid Auto',
+                    'run_coop_auto': 'Co-Op Auto',
+                    'run_gems_farm': 'Incredible Gems Farm',
+                    'run_stage_repeated': 'Stage Repeat Farm',
+                    'run_auto_missions': 'Missions Farm',
+                    'automissions': 'Missions Farm',
+                }
+                self._discord_rpc.update(
+                    f"Farming {'DBZ Dokkan' if is_dk else 'DB Legends'}",
+                    f"{pretty_map.get(action, 'Auto Farming')} • legendx.site",
+                )
             mf = self.pages.get('multifarm')
             if mf is not None and hasattr(mf, 'set_single_farm_status') and host_name:
                 mf.set_single_farm_status(host_name, state='running', status_text='Farming', stage='Starting…', cleared=0, activity=f'Running {action}')
@@ -1108,6 +1140,12 @@ class MainWindow(QMainWindow):
                 if p_old:
                     mf.clear_single_farm_status(p_old, activity='Logged out after Co-Op/Raid')
             self._active_coop_partner = ''
+            if hasattr(self, '_discord_rpc'):
+                is_dk = str(getattr(self.controller, 'game', 'dbl')).lower() == 'dokkan'
+                self._discord_rpc.update(
+                    'DBZ Dokkan Battle' if is_dk else 'Dragon Ball Legends',
+                    'Ready to Farm • legendx.site',
+                )
         if action == 'list_accounts':
             self.pages['accounts'].set_accounts(result)
             self.pages['multifarm'].set_accounts(result)
@@ -1155,6 +1193,29 @@ class MainWindow(QMainWindow):
         elif action == 'list_roster':
             self._roster_request_pending = False
             self.pages['teams'].set_roster(result)
+        elif action == 'list_dokkan_shop':
+            if hasattr(self.pages['teams'], 'set_shop_data'):
+                self.pages['teams'].set_shop_data(result)
+            if isinstance(result, dict):
+                self.log_panel.append(
+                    'info',
+                    f"Dokkan Shop loaded: Box {result.get('box_used', 0)}/{result.get('box_max', 0)} • "
+                    f"Green Gems: {result.get('green_gems', 0):,} • Blue Gems: {result.get('blue_gems', 0):,}",
+                )
+        elif action in ('buy_dokkan_shop_item', 'expand_box_storage'):
+            if isinstance(result, dict) and isinstance(result.get('account'), dict):
+                self._apply_account_summary(result['account'])
+            self.log_panel.append('success', 'Dokkan Shop purchase completed!')
+            self.controller.submit('list_dokkan_shop')
+        elif action in ('sell_cards', 'auto_sell_fodder'):
+            sold = int((result or {}).get('sold', 0)) if isinstance(result, dict) else 0
+            visual = self._teams_visual()
+            if visual is not None:
+                visual.clear_selection()
+            self.log_panel.append('success' if sold > 0 else 'info', f'Sold {sold} unit(s) from Dokkan Box.')
+            if sold > 0:
+                self.controller.submit('list_roster')
+                self._summary_refresh_requested = True
         elif action == 'auto_build_team' and isinstance(result, dict):
             if result.get('applied'):
                 selected = ', '.join((str(value) for value in result.get('character_ids', [])))
@@ -1182,7 +1243,7 @@ class MainWindow(QMainWindow):
             settings = result.get('settings', result) if isinstance(result, dict) else {}
             if isinstance(settings, dict) and settings.get('gui_language'):
                 self._apply_language(settings['gui_language'], persist=False)
-        if action in frozenset({'accept_all_gifts', 'accept_all_missions', 'auto_build_team', 'automissions', 'autotraining', 'build_team', 'execute_summons', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_raid_auto', 'run_stage_repeated', 'run_story'}):
+        if action in frozenset({'accept_all_gifts', 'accept_all_missions', 'auto_build_team', 'automissions', 'autotraining', 'build_team', 'execute_summons', 'run_all_farm', 'run_auto_missions', 'run_boss_rush', 'run_coop_auto', 'run_events', 'run_gems_farm', 'run_raid_auto', 'run_stage_repeated', 'run_story'}):
             self._summary_refresh_requested = (not (result is False or self._farm_result_failed(result) or (isinstance(result, dict) and (result.get('cancelled') or result.get('stopped')))))
             if action == 'autotraining':
                 self._summary_refresh_requested = False
@@ -1285,11 +1346,18 @@ class MainWindow(QMainWindow):
                 if p_old:
                     mf.clear_single_farm_status(p_old, activity='Logged out')
             self._active_coop_partner = ''
+            if hasattr(self, '_discord_rpc'):
+                is_dk = str(getattr(self.controller, 'game', 'dbl')).lower() == 'dokkan'
+                self._discord_rpc.update(
+                    'DBZ Dokkan Battle' if is_dk else 'Dragon Ball Legends',
+                    'Ready to Farm • legendx.site',
+                )
         err_text = str(message or '')
         user_account_actions = self.FARM_ACTIONS | {
             'accept_all_gifts', 'accept_all_missions', 'auto_build_team',
-            'autotraining', 'build_team', 'execute_summons', 'link_bandai',
-            'link_google', 'unlink_google',
+            'auto_sell_fodder', 'autotraining', 'build_team', 'buy_dokkan_shop_item',
+            'execute_summons', 'expand_box_storage', 'link_bandai',
+            'link_google', 'list_dokkan_shop', 'sell_cards', 'unlink_google',
         }
         if 'no account loaded' in err_text.lower():
             if action in user_account_actions:
@@ -1681,6 +1749,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._account_timer.stop()
+        if hasattr(self, '_discord_rpc'):
+            self._discord_rpc.stop()
         self._save_layout()
         # Hide first: stopping a running farm can take a few seconds and the
         # window would otherwise look frozen while the worker finishes.

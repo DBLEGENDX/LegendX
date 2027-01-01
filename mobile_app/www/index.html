@@ -593,7 +593,25 @@
         </div>
 
         <div id="cardDokkanTools" class="card" style="display:none;">
-          <div class="card-title"><span>Dokkan Utilities</span></div>
+          <div class="card-title"><span>Dokkan Utilities &amp; Gems</span></div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>Incredible Gems</label>
+              <select id="selDokkanGemColor" class="sel">
+                <option value="both">Both Green &amp; Blue</option>
+                <option value="green">Green Gems (31-4)</option>
+                <option value="blue">Blue Gems (34-4)</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Runs</label>
+              <input id="inpDokkanGemRuns" class="inp" type="number" min="1" max="500" value="20" />
+            </div>
+          </div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <button class="btn sm need-acc" style="width:100%;" onclick="startMobileGemsFarm()" disabled>Farm Gems</button>
+            <button class="btn sm soft need-acc" style="width:100%;" onclick="openMobileDokkanShop()" disabled>Shop &amp; Storage</button>
+          </div>
           <div class="grid-2">
             <button class="btn soft sm need-acc" style="width:100%;" onclick="runStoneRadar()" disabled>Stone Radar</button>
             <button class="btn soft sm need-acc" style="width:100%;" onclick="submitAction('run_clash', {})" disabled>Ultimate Clash</button>
@@ -644,7 +662,30 @@
         </div>
         <div id="rosterWrap" class="card" style="display:none;">
           <div class="card-title"><span id="lblRosterTitle">Character Box</span><button class="btn sm need-acc" onclick="applyPickedTeam()" disabled>Save Team</button></div>
-          <input id="inpRosterSearch" class="inp" placeholder="Search unit name, rarity (LEGEND / ULTRA)..." oninput="renderRosterGrid()" style="margin-bottom:10px;" />
+          <input id="inpRosterSearch" class="inp" placeholder="Search unit name, rarity, type (AGL/TEQ/INT/STR/PHY)..." oninput="renderRosterGrid()" style="margin-bottom:8px;" />
+          <div id="dokkanRosterFilters" class="grid-2" style="display:none;margin-bottom:8px;">
+            <select id="selRosterRarity" class="sel" onchange="renderRosterGrid()">
+              <option value="">All Rarities</option>
+              <option value="LR">LR</option>
+              <option value="UR">UR</option>
+              <option value="SSR">SSR</option>
+              <option value="SR">SR</option>
+              <option value="R">R</option>
+              <option value="N">N</option>
+            </select>
+            <select id="selRosterType" class="sel" onchange="renderRosterGrid()">
+              <option value="">All Types</option>
+              <option value="AGL">AGL</option>
+              <option value="TEQ">TEQ</option>
+              <option value="INT">INT</option>
+              <option value="STR">STR</option>
+              <option value="PHY">PHY</option>
+            </select>
+          </div>
+          <div id="dokkanRosterActions" class="grid-2" style="display:none;margin-bottom:10px;">
+            <button id="btnMobileSellSelected" class="btn ghost sm need-acc" style="width:100%;color:var(--bad);border-color:#fecaca;" onclick="confirmMobileSellSelected()" disabled>Sell Selected (0)</button>
+            <button class="btn soft sm need-acc" style="width:100%;" onclick="openMobileDokkanShop()" disabled>Shop &amp; Storage</button>
+          </div>
           <div id="rosterGrid" class="roster-grid"></div>
         </div>
       </div>
@@ -686,7 +727,7 @@
             <span class="badge ok">ACTIVE</span>
           </div>
           <div class="setting-row">
-            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.11</div></div>
+            <div><div style="font-size:14px;font-weight:700;">App Version</div><div id="lblAppVer" class="sub">LegendX v2.0.12</div></div>
             <button class="btn ghost sm" onclick="checkMobileUpdate(true)">Check Update</button>
           </div>
         </div>
@@ -731,7 +772,7 @@
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = '2.0.11';
+const APP_VERSION = '2.0.12';
 const SERVER_URL = 'https://94.130.238.182:8787';
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const PLATFORM = IS_IOS ? 'ios' : 'android';
@@ -1224,6 +1265,12 @@ function selectGame(game) {
   document.getElementById('heroCurLbl').textContent = isDokkan ? 'DRAGON STONES' : 'CHRONO CRYSTALS';
   document.getElementById('heroStaminaLbl').textContent = isDokkan ? 'ACT' : 'ENERGY';
   document.getElementById('cardDokkanTools').style.display = isDokkan ? 'block' : 'none';
+  const dkFilt = document.getElementById('dokkanRosterFilters');
+  if (dkFilt) dkFilt.style.display = isDokkan ? 'grid' : 'none';
+  const dkAct = document.getElementById('dokkanRosterActions');
+  if (dkAct) dkAct.style.display = isDokkan ? 'grid' : 'none';
+  state.rosterCapacity = 0;
+  state.dokkanShop = null;
   const dblRaidCard = document.getElementById('cardDblRaidTools');
   if (dblRaidCard) dblRaidCard.style.display = isDokkan ? 'none' : 'block';
   document.getElementById('radarOutput').style.display = 'none';
@@ -1491,9 +1538,25 @@ function handleEngineEvent(ev) {
       submitAction('list_summon_portals', {}, true);
     } else if (a === 'list_roster') {
       state.roster = Array.isArray(r) ? r : (Array.isArray(r && r.characters) ? r.characters : []);
+      state.rosterCapacity = Number((r && r.capacity) || 0);
       renderRosterGrid();
       renderTeamsSummary();
       toast('Loaded ' + state.roster.length + ' unit(s) in Box');
+    } else if (a === 'list_dokkan_shop') {
+      state.dokkanShop = (r && typeof r === 'object') ? r : null;
+      if (state.dokkanShop) renderDokkanShopSheet(state.dokkanShopTab || 'storage');
+    } else if (a === 'buy_dokkan_shop_item' || a === 'expand_box_storage') {
+      if (r && r.account) applySummary(r.account);
+      toast(a === 'expand_box_storage' ? ('Expanded +' + ((r && r.slots_added) || 5) + ' Storage Slots!') : 'Shop item purchased!');
+      submitAction('list_dokkan_shop', {}, true);
+    } else if (a === 'sell_cards' || a === 'auto_sell_fodder') {
+      const sold = Number((r && r.sold) || 0);
+      state.pickedRoster = [];
+      toast(sold > 0 ? ('Sold ' + sold + ' unit(s)!') : 'No sellable units sold.');
+      if (sold > 0) {
+        submitAction('list_roster', {}, true);
+        refreshAccountSummary(false);
+      }
     } else if (a === 'list_teams') {
       state.teams = Array.isArray(r) ? r : (Array.isArray(r && r._teams) ? r._teams : []);
       renderTeamsSummary();
@@ -1504,7 +1567,10 @@ function handleEngineEvent(ev) {
       renderStoneRadar(r);
     } else if (a === 'get_settings' && r && typeof r === 'object') {
       applySettingsToUi(r);
-    } else if (a === 'run_all_farm' || a === 'run_story' || a === 'run_events' || a === 'run_boss_rush' || a === 'run_raid_auto' || a === 'run_coop_auto' || a === 'accept_all_missions' || a === 'accept_all_gifts') {
+    } else if (a === 'run_all_farm' || a === 'run_story' || a === 'run_events' || a === 'run_boss_rush' || a === 'run_gems_farm' || a === 'run_raid_auto' || a === 'run_coop_auto' || a === 'accept_all_missions' || a === 'accept_all_gifts') {
+      if (a === 'run_gems_farm' && r && typeof r === 'object') {
+        toast('Gems Farm done: +' + (r.green_gained || 0) + ' Green, +' + (r.blue_gained || 0) + ' Blue');
+      }
       refreshAccountSummary(false);
     }
   } else if (t === 'action_failed') {
@@ -2113,21 +2179,33 @@ function renderTeamsSummary() {
 function renderRosterGrid() {
   const wrap = document.getElementById('rosterWrap');
   const grid = document.getElementById('rosterGrid');
+  const isDokkan = state.game === 'dokkan';
   if (!state.roster.length) {
     wrap.style.display = 'block';
     grid.innerHTML = '<div class="sub">Box is empty. Tap Refresh Box above.</div>';
     return;
   }
   wrap.style.display = 'block';
-  const maxPick = 6;
+  const maxPick = isDokkan ? 20 : 6;
   const qEl = document.getElementById('inpRosterSearch');
   const q = ((qEl && qEl.value) || '').trim().toLowerCase();
+  const wantRar = isDokkan ? String((document.getElementById('selRosterRarity') && document.getElementById('selRosterRarity').value) || '').toUpperCase() : '';
+  const wantType = isDokkan ? String((document.getElementById('selRosterType') && document.getElementById('selRosterType').value) || '').toUpperCase() : '';
   const filtered = state.roster.filter(u => {
+    if (wantRar && String(u.rarity_short || '').toUpperCase() !== wantRar) return false;
+    if (wantType && String(u.element_short || '').toUpperCase() !== wantType) return false;
     if (!q) return true;
-    const txt = [u.name, u.rarity, u.card_number, u.character_id, u.card_id, u.id].filter(Boolean).join(' ').toLowerCase();
+    const txt = [u.name, u.rarity, u.rarity_short, u.element, u.element_short, u.card_number, u.character_id, u.card_id, u.id].filter(Boolean).join(' ').toLowerCase();
     return txt.includes(q);
   });
-  document.getElementById('lblRosterTitle').textContent = 'Box (' + state.roster.length + ') · Pick ' + state.pickedRoster.length + '/' + maxPick;
+  const capTxt = (isDokkan && state.rosterCapacity > 0) ? (state.roster.length + '/' + state.rosterCapacity) : String(state.roster.length);
+  document.getElementById('lblRosterTitle').textContent = 'Box (' + capTxt + ') · Pick ' + state.pickedRoster.length;
+  const sellBtn = document.getElementById('btnMobileSellSelected');
+  if (sellBtn) {
+    sellBtn.textContent = 'Sell Selected (' + state.pickedRoster.length + ')';
+    sellBtn.disabled = !state.loadedSave || state.pickedRoster.length === 0;
+  }
+  const typeColors = { AGL: '#0369a1', TEQ: '#15803d', INT: '#6d28d9', STR: '#b91c1c', PHY: '#b45309' };
   grid.innerHTML = '';
   filtered.slice(0, 180).forEach(u => {
     const uid = Number(u.id || u.character_id || u.card_id || 0);
@@ -2136,7 +2214,7 @@ function renderRosterGrid() {
     card.className = 'unit-card' + (state.pickedRoster.includes(uid) ? ' picked' : '');
     const img = document.createElement('img');
     img.src = 'assets/LegendX_logo.png';
-    if (state.game === 'dokkan' && cid) {
+    if (isDokkan && cid) {
       loadPinnedImg(img, '/api/assets/card/' + cid + '.png');
     } else if (state.game === 'dbl') {
       const icoUrl = u.icon_url || (u.asset_name ? ('https://dblegends.net/assets/card_icons/BChaIco_' + u.asset_name + '.webp') : '');
@@ -2146,17 +2224,24 @@ function renderRosterGrid() {
     }
     const nm = document.createElement('div');
     nm.className = 'unit-name';
-    const rar = String(u.rarity || '').replace('LEGENDS LIMITED', 'LL');
-    const lvl = u.level ? ('Lv ' + u.level) : '';
-    const subTag = [rar, lvl].filter(Boolean).join(' · ');
-    nm.textContent = String(u.name || ('ID ' + uid)) + (subTag ? (' (' + subTag + ')') : '');
+    const rar = String(u.rarity_short || u.rarity || '').replace('LEGENDS LIMITED', 'LL');
+    const elem = String(u.element || u.element_short || '');
+    const lvl = u.level ? ('Lv.' + u.level) : '';
+    const lockTag = u.is_favorite ? ' 🔒' : (u.in_team ? ' TEAM' : '');
+    nm.textContent = String(u.name || ('ID ' + uid));
+    const meta = document.createElement('div');
+    meta.style.cssText = 'font-size:10px;font-weight:800;margin-top:2px;line-height:1.2;color:' + (typeColors[String(u.element_short || '').toUpperCase()] || '#64748b') + ';';
+    meta.textContent = [rar, elem, lvl].filter(Boolean).join(' · ') + lockTag;
     card.appendChild(img);
     card.appendChild(nm);
+    card.appendChild(meta);
     card.onclick = () => {
       if (state.pickedRoster.includes(uid)) {
         state.pickedRoster = state.pickedRoster.filter(x => x !== uid);
       } else if (state.pickedRoster.length < maxPick) {
         state.pickedRoster.push(uid);
+      } else {
+        toast('Max ' + maxPick + ' units selected at once');
       }
       renderRosterGrid();
     };
@@ -2166,8 +2251,121 @@ function renderRosterGrid() {
 
 function applyPickedTeam() {
   if (!state.pickedRoster.length) return toast('Tap units above to select a team first');
+  if (state.pickedRoster.length > 6) return toast('Select exactly 6 units to save a Team (you have ' + state.pickedRoster.length + ' selected)');
   const pid = Number((document.getElementById('selPartySlot') && document.getElementById('selPartySlot').value) || state.selectedParty || 0);
   submitAction('build_team', { party_id: pid, party_name: 'LegendX', character_ids: state.pickedRoster });
+}
+
+function startMobileGemsFarm() {
+  const colorEl = document.getElementById('selDokkanGemColor');
+  const runsEl = document.getElementById('inpDokkanGemRuns');
+  const gem_color = (colorEl && colorEl.value) || 'both';
+  const runs = Math.max(1, Math.min(500, Number((runsEl && runsEl.value) || 20)));
+  submitAction('run_gems_farm', { gem_color, runs });
+}
+
+function confirmMobileSellSelected() {
+  if (!state.pickedRoster.length) return toast('Select units to sell first');
+  const byId = {};
+  (state.roster || []).forEach(u => { byId[Number(u.id || u.character_id || 0)] = u; });
+  const sellLines = [];
+  let protCount = 0;
+  state.pickedRoster.forEach(uid => {
+    const u = byId[uid] || {};
+    if (u.is_favorite || u.in_team) { protCount++; return; }
+    sellLines.push(esc((u.name || ('#' + uid)) + ' (' + [u.rarity_short || '', u.element || ''].filter(Boolean).join(' ') + ')'));
+  });
+  if (!sellLines.length) {
+    return toast('Selected units are locked or in a Team and cannot be sold');
+  }
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;color:var(--bad);">Sell ${sellLines.length} Unit(s)?</div>
+    <div class="sub" style="margin-bottom:10px;max-height:180px;overflow-y:auto;line-height:1.45;">
+      ${sellLines.slice(0, 15).join('<br>')}${sellLines.length > 15 ? ('<br>... and ' + (sellLines.length - 15) + ' more') : ''}
+      ${protCount ? ('<br><br><b>' + protCount + ' locked/team unit(s) kept safe.</b>') : ''}
+    </div>
+    <div class="grid-2">
+      <button class="btn ghost" onclick="closeSheet()">Cancel</button>
+      <button class="btn" style="background:var(--bad);" onclick="closeSheet();submitAction('sell_cards',{card_ids:[...state.pickedRoster]})">Sell Now</button>
+    </div>
+  `);
+}
+
+function openMobileDokkanShop() {
+  state.dokkanShopTab = state.dokkanShopTab || 'storage';
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Dokkan Shop &amp; Storage</div>
+    <div class="sub">Loading live Baba, Green/Blue Gem, Zeni &amp; Storage Shop...</div>
+  `);
+  submitAction('list_dokkan_shop', {});
+}
+
+function renderDokkanShopSheet(tabKey) {
+  const d = state.dokkanShop;
+  if (!d) return;
+  state.dokkanShopTab = tabKey || 'storage';
+  const tabs = [
+    ['storage', 'Storage'],
+    ['green_gems_shop', 'Green Gems'],
+    ['blue_gems_shop', 'Blue Gems'],
+    ['baba_shop', 'Baba'],
+    ['zeni_shop', 'Zeni'],
+  ];
+  const rows = Array.isArray(d[state.dokkanShopTab]) ? d[state.dokkanShopTab] : [];
+  const pillsHtml = tabs.map(([k, lbl]) => {
+    const active = k === state.dokkanShopTab;
+    return `<button class="btn sm ${active ? '' : 'ghost'}" style="padding:6px 10px;font-size:11.5px;" onclick="renderDokkanShopSheet('${k}')">${esc(lbl)} (${(d[k] || []).length})</button>`;
+  }).join('');
+  const listHtml = rows.length ? rows.slice(0, 60).map((it, idx) => {
+    const canBuy = Boolean(it.affordable);
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--card2);">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;">${esc(it.name || ('Item #' + it.id))}</div>
+          <div class="sub" style="font-size:11.5px;">${Number(it.price || 0).toLocaleString()} ${esc(it.currency || '')}${it.stock != null ? (' · ' + it.stock + ' left') : ''}</div>
+        </div>
+        <button class="btn sm ${canBuy ? '' : 'ghost'}" style="padding:6px 11px;font-size:11.5px;" ${canBuy ? '' : 'disabled'} onclick="confirmMobileBuyShopItem('${esc(state.dokkanShopTab)}',${idx})">${canBuy ? 'Buy' : 'Need'}</button>
+      </div>
+    `;
+  }).join('') : '<div class="sub">No items in this tab right now.</div>';
+
+  openSheet(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <div style="font-size:17px;font-weight:900;">Dokkan Shop &amp; Storage</div>
+      <button class="btn sm soft" style="padding:6px 10px;font-size:11.5px;" onclick="confirmMobileExpandStorage()">+5 Slots (1 DS)</button>
+    </div>
+    <div class="sub" style="margin-bottom:10px;font-weight:700;color:#0f172a;">
+      Box: ${Number(d.box_used || 0).toLocaleString()}/${Number(d.box_max || 0).toLocaleString()} · DS: ${Number(d.stones || 0).toLocaleString()} · Green: ${Number(d.green_gems || 0).toLocaleString()} · Blue: ${Number(d.blue_gems || 0).toLocaleString()} · Baba: ${Number(d.exchange_points || 0).toLocaleString()}
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${pillsHtml}</div>
+    <div style="max-height:300px;overflow-y:auto;">${listHtml}</div>
+  `);
+}
+
+function confirmMobileExpandStorage() {
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Expand Box Storage?</div>
+    <div class="sub" style="margin-bottom:14px;">Spend <b>1 Dragon Stone</b> to permanently add <b>+5 Character Box Slots</b>?</div>
+    <div class="grid-2">
+      <button class="btn ghost" onclick="renderDokkanShopSheet(state.dokkanShopTab || 'storage')">Back</button>
+      <button class="btn" onclick="submitAction('expand_box_storage',{times:1})">Expand (+5)</button>
+    </div>
+  `);
+}
+
+function confirmMobileBuyShopItem(tabKey, idx) {
+  const d = state.dokkanShop || {};
+  const list = d[tabKey] || [];
+  const it = list[idx];
+  if (!it) return;
+  openSheet(`
+    <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Confirm Purchase</div>
+    <div class="sub" style="margin-bottom:14px;">Buy <b>${esc(it.name)}</b> for <b>${Number(it.price || 0).toLocaleString()} ${esc(it.currency || '')}</b>?</div>
+    <div class="grid-2">
+      <button class="btn ghost" onclick="renderDokkanShopSheet('${esc(tabKey)}')">Back</button>
+      <button class="btn" onclick="submitAction('buy_dokkan_shop_item',{shop_type:'${esc(it.shop_type || 'treasure')}',item_id:${Number(it.id || 0)},quantity:1})">Confirm Buy</button>
+    </div>
+  `);
 }
 
 function renderSummonList() {

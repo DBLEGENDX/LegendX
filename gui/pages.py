@@ -1,7 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
 import re
+import threading
 from PyQt6.QtCore import QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QIcon, QPixmap
-from PyQt6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QInputDialog, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+from PyQt6.QtGui import QColor, QIcon, QPixmap
+from PyQt6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QInputDialog, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QSpinBox, QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 from . i18n import normalize_language
 from . i18n import tr
 from . resources import icon
@@ -752,6 +756,7 @@ class AccountsPage(BasePage):
 
 class FarmPage(BasePage):
     stop_requested = pyqtSignal()
+    dokkan_shop_requested = pyqtSignal()
     def __init__(self, parent=None):
         super().__init__(parent)
         root = page_root(self)
@@ -808,6 +813,31 @@ class FarmPage(BasePage):
         raid_layout.addWidget(self.raid_continuous)
         raid_layout.addWidget(raid_start_btn)
         controls_root.addWidget(self.raid_box)
+        self.gems_box = QGroupBox('Incredible Gems Farm (Green & Blue — Dokkan Quest)')
+        gems_layout = row_layout(self.gems_box)
+        self.gems_color = QComboBox()
+        self.gems_color.addItem('Both Green & Blue Gems (Auto)', 'both')
+        self.gems_color.addItem('Green Gems (Area 31-4 / 32-2)', 'green')
+        self.gems_color.addItem('Blue Gems (Area 34-4 / 38-7)', 'blue')
+        self.gems_runs = QSpinBox()
+        self.gems_runs.setRange(1, 500)
+        self.gems_runs.setValue(20)
+        self.gems_start_btn = self.bind_action(
+            ActionButton('Farm Gems', 'play', accent=True),
+            'run_gems_farm',
+            lambda: {'gem_color': self.gems_color.currentData(), 'runs': int(self.gems_runs.value())},
+        )
+        self.gems_shop_btn = ActionButton('Shop & Storage', 'summon')
+        self.gems_shop_btn.clicked.connect(self.dokkan_shop_requested.emit)
+        self._busy_sensitive.append(self.gems_shop_btn)
+        gems_layout.addWidget(QLabel('Gem Type'))
+        gems_layout.addWidget(self.gems_color, 2)
+        gems_layout.addWidget(QLabel('Runs'))
+        gems_layout.addWidget(self.gems_runs)
+        gems_layout.addWidget(self.gems_start_btn)
+        gems_layout.addWidget(self.gems_shop_btn)
+        self.gems_box.setVisible(False)
+        controls_root.addWidget(self.gems_box)
         part_box = QGroupBox('Specific story part')
         part_layout = row_layout(part_box)
         self.part = QSpinBox()
@@ -896,6 +926,8 @@ class FarmPage(BasePage):
         self._raid_tile.setVisible(not is_dokkan)
         self._coop_tile.setVisible(not is_dokkan)
         self.raid_box.setVisible(not is_dokkan)
+        if hasattr(self, 'gems_box'):
+            self.gems_box.setVisible(is_dokkan)
 
     def set_busy(self, busy):
         super().set_busy(busy)
@@ -907,7 +939,7 @@ class FarmPage(BasePage):
             self.monitor.set_active_accounts(primary_name, partner_name, partner_cc)
 
     def begin_tracking(self, action, account_name='', partner_name='', partner_cc=None):
-        labels = {'run_story': tr('farm.tracking_story', self.language), 'run_events': tr('farm.tracking_events', self.language), 'run_all_farm': tr('farm.tracking_all', self.language), 'run_stage_repeated': tr('farm.tracking_stage', self.language), 'automissions': tr('action.auto_missions', self.language), 'run_auto_missions': tr('action.auto_missions', self.language), 'run_boss_rush': tr('action.boss_rush', self.language), 'run_raid_auto': 'Raid Auto (2-Account)', 'run_coop_auto': 'Co-Op Auto (2-Account)', 'run_daily_spin': 'Daily Spin Wheel'}
+        labels = {'run_story': tr('farm.tracking_story', self.language), 'run_events': tr('farm.tracking_events', self.language), 'run_all_farm': tr('farm.tracking_all', self.language), 'run_stage_repeated': tr('farm.tracking_stage', self.language), 'automissions': tr('action.auto_missions', self.language), 'run_auto_missions': tr('action.auto_missions', self.language), 'run_boss_rush': tr('action.boss_rush', self.language), 'run_raid_auto': 'Raid Auto (2-Account)', 'run_coop_auto': 'Co-Op Auto (2-Account)', 'run_gems_farm': 'Incredible Gems Farm (Green & Blue)', 'run_daily_spin': 'Daily Spin Wheel'}
         self.monitor.begin_session(labels.get(action, 'Farm DB Legends'))
         self.set_active_accounts(account_name, partner_name, partner_cc)
         self.return_button.setEnabled(False)
@@ -1088,18 +1120,197 @@ class MissionsPage(BasePage):
             return None
         return {'stage_id': int(stage_id), 'difficulty': self.event_difficulty.currentData(), 'count': self.mission_count.value(), 'claim_every': self.claim_every.value()}
 
+class DokkanShopDialog(QDialog):
+    """Live Dokkan Baba / Treasure / Zeni Shop & Character Box Storage expansion dialog."""
+    action_requested = pyqtSignal(str, object)
+
+    _TAB_DEFS = (
+        ('Storage Slots', 'storage'),
+        ('Green Gems', 'green_gems_shop'),
+        ('Blue Gems', 'blue_gems_shop'),
+        ('Baba Points', 'baba_shop'),
+        ('Zeni Shop', 'zeni_shop'),
+        ('Other Treasure', 'other_treasure'),
+    )
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Dokkan Shop & Box Storage')
+        self.resize(860, 580)
+        self._busy = False
+        self._buy_buttons = []
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        header = QHBoxLayout()
+        title = QLabel('Dokkan Shop & Character Storage')
+        title.setStyleSheet('font-size: 16px; font-weight: 800; color: #0c0e12;')
+        self.expand_btn = ActionButton('+5 Storage Slots (1 DS)', 'farm', accent=True)
+        self.expand_btn.clicked.connect(self._confirm_expand)
+        self.refresh_btn = ActionButton('Refresh Shop', 'refresh')
+        self.refresh_btn.clicked.connect(lambda: self.action_requested.emit('list_dokkan_shop', {}))
+        header.addWidget(title)
+        header.addStretch(1)
+        header.addWidget(self.expand_btn)
+        header.addWidget(self.refresh_btn)
+        root.addLayout(header)
+
+        self.balances_label = QLabel('Loading Dokkan Shop balances & items…')
+        self.balances_label.setObjectName('Card')
+        self.balances_label.setWordWrap(True)
+        self.balances_label.setStyleSheet(
+            'padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0;'
+            'border-radius: 10px; font-size: 12.5px; font-weight: 700; color: #0f172a;'
+        )
+        root.addWidget(self.balances_label)
+
+        self.tabs = QTabWidget()
+        self._tables = {}
+        for label, key in self._TAB_DEFS:
+            tbl = QTableWidget(0, 5)
+            tbl.setHorizontalHeaderLabels(['Item', 'Price', 'Currency', 'Stock', 'Action'])
+            tbl.verticalHeader().setVisible(False)
+            tbl.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            tbl.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+            tbl.setAlternatingRowColors(True)
+            tbl.setShowGrid(False)
+            tbl.verticalHeader().setDefaultSectionSize(38)
+            tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+            tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+            tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+            tbl.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+            self._tables[key] = tbl
+            self.tabs.addTab(tbl, label)
+        root.addWidget(self.tabs, 1)
+
+        footer = QHBoxLayout()
+        self.status_label = QLabel('Buy Character Box Slots with Dragon Stones or Gems, or exchange Gems/Baba Points/Zeni.')
+        self.status_label.setObjectName('MutedLabel')
+        close_btn = ActionButton('Close', 'stop')
+        close_btn.clicked.connect(self.close)
+        footer.addWidget(self.status_label, 1)
+        footer.addWidget(close_btn)
+        root.addLayout(footer)
+
+    def _confirm_expand(self):
+        ans = QMessageBox.question(
+            self,
+            'Expand Box Storage',
+            'Spend 1 Dragon Stone to expand your Dokkan Character Box capacity by +5 slots?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self.status_label.setText('Expanding Character Box Storage (+5 slots)…')
+            self.action_requested.emit('expand_box_storage', {'times': 1})
+
+    def _confirm_buy(self, entry: dict):
+        name = str(entry.get('name') or f"Item #{entry.get('id')}")
+        price = int(entry.get('price') or 0)
+        currency = str(entry.get('currency') or '')
+        shop_type = str(entry.get('shop_type') or 'treasure')
+        item_id = int(entry.get('id') or 0)
+        ans = QMessageBox.question(
+            self,
+            'Confirm Dokkan Shop Purchase',
+            f'Buy "{name}" for {price:,} {currency}?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self.status_label.setText(f'Purchasing {name}…')
+            self.action_requested.emit(
+                'buy_dokkan_shop_item',
+                {'shop_type': shop_type, 'item_id': item_id, 'quantity': 1},
+            )
+
+    def set_busy(self, busy: bool):
+        self._busy = bool(busy)
+        self.expand_btn.setEnabled(not self._busy)
+        self.refresh_btn.setEnabled(not self._busy)
+        for btn, affordable in self._buy_buttons:
+            btn.setEnabled((not self._busy) and affordable)
+
+    def set_shop_data(self, data: dict):
+        if not isinstance(data, dict):
+            return
+        box_used = int(data.get('box_used') or 0)
+        box_max = int(data.get('box_max') or 0)
+        stones = int(data.get('stones') or 0)
+        green = int(data.get('green_gems') or 0)
+        blue = int(data.get('blue_gems') or 0)
+        baba = int(data.get('exchange_points') or 0)
+        zeni = int(data.get('zeni') or 0)
+        self.balances_label.setText(
+            f'Box Storage: {box_used:,} / {box_max:,}   •   '
+            f'Dragon Stones: {stones:,}   •   '
+            f'Green Gems: {green:,}   •   '
+            f'Blue Gems: {blue:,}   •   '
+            f'Baba Points: {baba:,}   •   '
+            f'Zeni: {zeni:,}'
+        )
+        self._buy_buttons = []
+        for idx, (label, key) in enumerate(self._TAB_DEFS):
+            rows = data.get(key) or []
+            self.tabs.setTabText(idx, f'{label} ({len(rows)})')
+            tbl = self._tables[key]
+            tbl.setRowCount(0)
+            for entry in rows:
+                if not isinstance(entry, dict):
+                    continue
+                r = tbl.rowCount()
+                tbl.insertRow(r)
+                name = str(entry.get('name') or f"Item #{entry.get('id')}")
+                price = int(entry.get('price') or 0)
+                currency = str(entry.get('currency') or '')
+                stock = entry.get('stock')
+                stock_txt = '∞' if stock is None else f'{int(stock):,} left'
+                affordable = bool(entry.get('affordable'))
+                tbl.setItem(r, 0, QTableWidgetItem(name))
+                tbl.setItem(r, 1, QTableWidgetItem(f'{price:,}'))
+                tbl.setItem(r, 2, QTableWidgetItem(currency))
+                tbl.setItem(r, 3, QTableWidgetItem(stock_txt))
+                buy_btn = QPushButton('Buy' if affordable else 'Need more')
+                buy_btn.setEnabled((not self._busy) and affordable)
+                buy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                if affordable:
+                    buy_btn.setStyleSheet(
+                        'background: #0f172a; color: #ffffff; border: none; border-radius: 6px;'
+                        'padding: 5px 12px; font-weight: 700;'
+                    )
+                else:
+                    buy_btn.setStyleSheet(
+                        'background: #e2e8f0; color: #64748b; border: none; border-radius: 6px;'
+                        'padding: 5px 10px; font-weight: 600;'
+                    )
+                buy_btn.clicked.connect(lambda _checked=False, item_entry=dict(entry): self._confirm_buy(item_entry))
+                tbl.setCellWidget(r, 4, buy_btn)
+                self._buy_buttons.append((buy_btn, affordable))
+        self.status_label.setText('Dokkan Shop synced live! Tap Buy next to any affordable item or expand Box Storage.')
+
+
 class _LegacyVisualTeamsPage(BasePage):
+    _thumb_ready = pyqtSignal(int, str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._is_busy = False
+        self._game_mode = 'dbl'
         self._roster_loaded = False
+        self._roster_capacity = 0
         self._roster_rows = []
         self._roster_artwork = {}
+        self._thumb_gen = 0
+        self._dokkan_shop_dialog = None
         # {char_id: QListWidgetItem} rebuilt by _render_roster for in-place updates.
         self._roster_items_by_id = {}
         self._selected_ids = []
+        self._thumb_ready.connect(self._on_dokkan_thumb_ready)
         root = page_root(self)
-        root.addLayout(page_heading('Teams', 'View your DB Legends box and select six cards directly.'))
+        root.addLayout(page_heading('Teams', 'View your box, inspect unit names/types, manage teams, sell units, or open Dokkan Shop.'))
         team = QGroupBox('Team to edit')
         layout = QVBoxLayout(team)
         layout.setSpacing(10)
@@ -1161,18 +1372,57 @@ class _LegacyVisualTeamsPage(BasePage):
         box_layout.setSpacing(10)
         filters = row_layout()
         self.roster_search = QLineEdit()
-        self.roster_search.setPlaceholderText('Search for a character, rarity or ID…')
+        self.roster_search.setPlaceholderText('Search for a character, rarity, type (AGL/TEQ/INT/STR/PHY) or ID…')
         self._roster_filter_timer = QTimer(self)
         self._roster_filter_timer.setSingleShot(True)
         self._roster_filter_timer.setInterval(120)
         self._roster_filter_timer.timeout.connect(self._apply_roster_filter)
         self.roster_search.textChanged.connect(self._filter_roster)
+        self.rarity_filter = QComboBox()
+        self.rarity_filter.setProperty('_i18n_skip', True)
+        self.rarity_filter.addItem('All Rarities', '')
+        self.rarity_filter.currentIndexChanged.connect(self._apply_roster_filter)
+        self.type_filter = QComboBox()
+        self.type_filter.setProperty('_i18n_skip', True)
+        self.type_filter.addItem('All Types', '')
+        for _t in ('AGL', 'TEQ', 'INT', 'STR', 'PHY'):
+            self.type_filter.addItem(_t, _t)
+        self.type_filter.currentIndexChanged.connect(self._apply_roster_filter)
+        self.type_filter.setVisible(False)
         self.roster_count = QLabel(tr('teams.box_hint', self.language))
         self.roster_count.setObjectName('MutedLabel')
         self.roster_count.setProperty('_i18n_skip', True)
-        filters.addWidget(self.roster_search, 1)
+        filters.addWidget(self.roster_search, 2)
+        filters.addWidget(self.rarity_filter)
+        filters.addWidget(self.type_filter)
         filters.addWidget(self.roster_count)
         box_layout.addLayout(filters)
+
+        self.dokkan_box_bar = QWidget()
+        dk_row = QHBoxLayout(self.dokkan_box_bar)
+        dk_row.setContentsMargins(0, 0, 0, 0)
+        dk_row.setSpacing(8)
+        self.box_capacity_label = QLabel('Box Storage: —')
+        self.box_capacity_label.setProperty('_i18n_skip', True)
+        self.box_capacity_label.setStyleSheet('font-weight: 700; color: #334155;')
+        self.sell_selected_button = ActionButton('Sell Selected (0)', 'stop')
+        self.sell_selected_button.setEnabled(False)
+        self.sell_selected_button.clicked.connect(self._confirm_sell_selected)
+        self._busy_sensitive.append(self.sell_selected_button)
+        self.auto_sell_button = ActionButton('Auto-Sell Statues & N/R', 'magic')
+        self.auto_sell_button.clicked.connect(self._confirm_auto_sell)
+        self._busy_sensitive.append(self.auto_sell_button)
+        self.dokkan_shop_button = ActionButton('Dokkan Shop & Storage', 'summon', accent=True)
+        self.dokkan_shop_button.clicked.connect(self.open_shop_dialog)
+        self._busy_sensitive.append(self.dokkan_shop_button)
+        dk_row.addWidget(self.box_capacity_label)
+        dk_row.addStretch(1)
+        dk_row.addWidget(self.sell_selected_button)
+        dk_row.addWidget(self.auto_sell_button)
+        dk_row.addWidget(self.dokkan_shop_button)
+        self.dokkan_box_bar.setVisible(False)
+        box_layout.addWidget(self.dokkan_box_bar)
+
         self.roster = QListWidget()
         self.roster.setObjectName('CharacterBox')
         self.roster.setViewMode(QListWidget.ViewMode.IconMode)
@@ -1181,7 +1431,7 @@ class _LegacyVisualTeamsPage(BasePage):
         self.roster.setMovement(QListWidget.Movement.Static)
         self.roster.setWrapping(True)
         self.roster.setIconSize(QSize(92, 92))
-        self.roster.setGridSize(QSize(166, 142))
+        self.roster.setGridSize(QSize(172, 152))
         self.roster.setSpacing(4)
         self.roster.setMinimumHeight(360)
         self.roster.itemClicked.connect(self._toggle_roster_item)
@@ -1196,6 +1446,7 @@ class _LegacyVisualTeamsPage(BasePage):
             self.character_ids.append(hidden)
         self.team_result = QListWidget(self)
         self.team_result.hide()
+        self._populate_rarity_filter()
 
     def _team_payload(self):
         if len(self._selected_ids) != 6:
@@ -1222,17 +1473,189 @@ class _LegacyVisualTeamsPage(BasePage):
                     return candidate
         return icon('account')
 
+    def _populate_rarity_filter(self):
+        blocker = QSignalBlocker(self.rarity_filter)
+        self.rarity_filter.clear()
+        self.rarity_filter.addItem('All Rarities', '')
+        if self._game_mode == 'dokkan':
+            for r in ('LR', 'UR', 'SSR', 'SR', 'R', 'N'):
+                self.rarity_filter.addItem(r, r)
+        else:
+            for r in ('ULTRA', 'LEGENDS LIMITED', 'SPARKING', 'EXTREME', 'HERO'):
+                self.rarity_filter.addItem(r, r)
+        del blocker
+
+    def set_game_mode(self, game: str):
+        is_dokkan = str(game or 'dbl').strip().lower() == 'dokkan'
+        self._game_mode = 'dokkan' if is_dokkan else 'dbl'
+        self.type_filter.setVisible(is_dokkan)
+        self.dokkan_box_bar.setVisible(is_dokkan)
+        self._populate_rarity_filter()
+        self.type_filter.setCurrentIndex(0)
+        self._apply_roster_filter()
+
+    def open_shop_dialog(self):
+        if self._dokkan_shop_dialog is None:
+            self._dokkan_shop_dialog = DokkanShopDialog(self)
+            self._dokkan_shop_dialog.action_requested.connect(self.action_requested.emit)
+        self._dokkan_shop_dialog.set_busy(self._is_busy)
+        self._dokkan_shop_dialog.show()
+        self._dokkan_shop_dialog.raise_()
+        self._dokkan_shop_dialog.activateWindow()
+        self.action_requested.emit('list_dokkan_shop', {})
+
+    def set_shop_data(self, data):
+        if self._dokkan_shop_dialog is not None:
+            self._dokkan_shop_dialog.set_shop_data(data)
+
     @staticmethod
     def _row_text(row):
         character_id = _LegacyVisualTeamsPage._row_id(row)
         name = str((row.get('name') or row.get('character_name') or f"Card {character_id}"))
-        rarity = str((row.get('rarity') or '')).upper()
+        elem = str(row.get('element') or row.get('element_short') or '').strip()
+        rar_short = str(row.get('rarity_short') or '').strip().upper()
         level = row.get('level', row.get('_charaLevel'))
+        if elem or rar_short:
+            flags = []
+            if row.get('is_favorite'):
+                flags.append('LOCKED')
+            elif row.get('in_team'):
+                flags.append('TEAM')
+            parts = [p for p in (rar_short, elem, f"Lv.{level}" if level not in (None, '') else '', ' '.join(flags)) if p]
+            return f"{name}\n{' • '.join(parts)}"
+        rarity = str((row.get('rarity') or '')).upper()
         meta = ' • '.join(value for value in (rarity, f"Lv. {level}" if level not in (None, '') else '', f"#{character_id}") if value)
         return f"{name}\n{meta}"
 
+    @staticmethod
+    def _row_tooltip(row):
+        cid = row.get('card_id') or _LegacyVisualTeamsPage._row_id(row)
+        uid = _LegacyVisualTeamsPage._row_id(row)
+        name = str(row.get('name') or f'Card {cid}')
+        rar = str(row.get('rarity_short') or row.get('rarity') or '')
+        elem = str(row.get('element') or row.get('element_short') or '')
+        lvl = row.get('level', '')
+        status = 'LOCKED (Favorite)' if row.get('is_favorite') else ('IN TEAM' if row.get('in_team') else 'Unlocked (Sellable)')
+        lines = [f'{name}', f'Rarity: {rar}']
+        if elem:
+            lines.append(f'Type: {elem}')
+        if lvl not in (None, ''):
+            lines.append(f'Level: {lvl}')
+        lines.append(f'Card ID: {cid}  |  UID: {uid}')
+        if row.get('card_id'):
+            lines.append(f'Status: {status}')
+        return '\n'.join(lines)
+
+    @staticmethod
+    def _row_type_color(row):
+        elem = str(row.get('element_short') or '').upper()
+        palette = {
+            'AGL': '#0369a1',
+            'TEQ': '#15803d',
+            'INT': '#6d28d9',
+            'STR': '#b91c1c',
+            'PHY': '#b45309',
+        }
+        hx = palette.get(elem)
+        return QColor(hx) if hx else None
+
+    @staticmethod
+    def _thumb_cache_dir() -> Path:
+        base = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'LegendX' / 'card_thumbs'
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return base
+
+    def _on_dokkan_thumb_ready(self, card_id: int, local_path: str):
+        if not local_path or not os.path.isfile(local_path):
+            return
+        pm = QPixmap(local_path)
+        if pm.isNull():
+            return
+        ic = QIcon(pm)
+        self.roster.setUpdatesEnabled(False)
+        try:
+            for index, row in enumerate(self._roster_rows):
+                if int(row.get('card_id') or 0) == int(card_id):
+                    row['card_path'] = local_path
+                    self._roster_artwork.setdefault(self._row_id(row), {})['card_path'] = local_path
+            for index in range(self.roster.count()):
+                item = self.roster.item(index)
+                row = item.data(Qt.ItemDataRole.UserRole) or {}
+                if int(row.get('card_id') or 0) == int(card_id):
+                    row = dict(row)
+                    row['card_path'] = local_path
+                    item.setData(Qt.ItemDataRole.UserRole, row)
+                    item.setIcon(ic)
+        finally:
+            self.roster.setUpdatesEnabled(True)
+        if any(int((r.get('card_id') or 0)) == int(card_id) and self._row_id(r) in self._selected_ids for r in self._roster_rows):
+            self._render_selected()
+
+    def _fetch_dokkan_thumbnails_async(self):
+        if self._game_mode != 'dokkan':
+            return
+        self._thumb_gen += 1
+        gen = self._thumb_gen
+        cache_dir = self._thumb_cache_dir()
+        unique_cids = []
+        seen = set()
+        for row in self._roster_rows:
+            cid = int(row.get('card_id') or 0)
+            if cid > 0 and cid not in seen:
+                seen.add(cid)
+                unique_cids.append(cid)
+        missing = []
+        for cid in unique_cids[:220]:
+            cached = cache_dir / f'{cid}.png'
+            if cached.is_file() and cached.stat().st_size > 200:
+                self._thumb_ready.emit(cid, str(cached))
+            else:
+                missing.append(cid)
+        if not missing:
+            return
+
+        def _worker():
+            try:
+                from utils import license_client
+                cfg = license_client.load_license_config()
+                base = str(cfg.get('server_url') or license_client._default_server_url()).rstrip('/')
+                if not base:
+                    return
+                sess = license_client.create_pinned_session()
+
+                def _dl(cid):
+                    if gen != self._thumb_gen:
+                        return
+                    try:
+                        resp = sess.get(f'{base}/api/assets/card/{cid}.png', timeout=10)
+                        if resp.status_code == 200 and len(resp.content) > 200:
+                            out = cache_dir / f'{cid}.png'
+                            out.write_bytes(resp.content)
+                            if gen == self._thumb_gen:
+                                self._thumb_ready.emit(cid, str(out))
+                    except Exception:
+                        pass
+
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    for cid in missing[:160]:
+                        if gen != self._thumb_gen:
+                            break
+                        pool.submit(_dl, cid)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, name='LegendXDokkanThumbs', daemon=True).start()
+
     def set_roster(self, result):
-        rows = (result.get('characters') or []) if isinstance(result, dict) else (result or [])
+        if isinstance(result, dict):
+            rows = result.get('characters') or []
+            self._roster_capacity = int(result.get('capacity') or 0)
+        else:
+            rows = result or []
+            self._roster_capacity = 0
         self._roster_loaded = True
         self._roster_rows = []
         for row in rows:
@@ -1240,11 +1663,19 @@ class _LegacyVisualTeamsPage(BasePage):
                 continue
             merged = dict(row)
             merged.update(self._roster_artwork.get(self._row_id(row), {}))
+            if self._game_mode == 'dokkan' and not merged.get('card_path'):
+                cid = int(merged.get('card_id') or 0)
+                if cid > 0:
+                    cached = self._thumb_cache_dir() / f'{cid}.png'
+                    if cached.is_file() and cached.stat().st_size > 200:
+                        merged['card_path'] = str(cached)
             self._roster_rows.append(merged)
         valid_ids = {self._row_id(row) for row in self._roster_rows}
         self._selected_ids = [value for value in self._selected_ids if value in valid_ids]
         self._render_roster()
         self._render_selected()
+        if self._game_mode == 'dokkan':
+            self._fetch_dokkan_thumbnails_async()
 
     def apply_roster_artwork(self, characters):
         """Merge asynchronous card paths without losing the current selection."""
@@ -1300,7 +1731,22 @@ class _LegacyVisualTeamsPage(BasePage):
                 item = QListWidgetItem(self._row_icon(row), text)
                 item.setData(Qt.ItemDataRole.UserRole, row)
                 item.setData(Qt.ItemDataRole.UserRole + 1, character_id)
-                item.setData(Qt.ItemDataRole.UserRole + 2, text.casefold())
+                search_blob = ' '.join(
+                    str(v) for v in (
+                        text,
+                        row.get('rarity'),
+                        row.get('rarity_short'),
+                        row.get('element'),
+                        row.get('element_short'),
+                        row.get('card_id'),
+                        character_id,
+                    ) if v not in (None, '')
+                ).casefold()
+                item.setData(Qt.ItemDataRole.UserRole + 2, search_blob)
+                item.setToolTip(self._row_tooltip(row))
+                tcol = self._row_type_color(row)
+                if tcol is not None:
+                    item.setForeground(tcol)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
                 self.roster.addItem(item)
                 self._roster_items_by_id[character_id] = item
@@ -1340,19 +1786,40 @@ class _LegacyVisualTeamsPage(BasePage):
 
     def _apply_roster_filter(self):
         query = self.roster_search.text().strip().casefold()
+        want_rarity = str(self.rarity_filter.currentData() or '').strip().upper()
+        want_type = str(self.type_filter.currentData() or '').strip().upper() if self._game_mode == 'dokkan' else ''
         shown = 0
         self.roster.setUpdatesEnabled(False)
         try:
             for index in range(self.roster.count()):
                 item = self.roster.item(index)
-                hidden = bool(query) and query not in str(item.data(Qt.ItemDataRole.UserRole + 2) or '')
+                row = item.data(Qt.ItemDataRole.UserRole) or {}
+                hidden = False
+                if query and query not in str(item.data(Qt.ItemDataRole.UserRole + 2) or ''):
+                    hidden = True
+                if not hidden and want_rarity:
+                    r_short = str(row.get('rarity_short') or '').strip().upper()
+                    r_full = str(row.get('rarity') or '').strip().upper()
+                    if r_short:
+                        hidden = (r_short != want_rarity)
+                    else:
+                        hidden = (want_rarity not in r_full)
+                if not hidden and want_type:
+                    e_short = str(row.get('element_short') or '').strip().upper()
+                    e_full = str(row.get('element') or '').strip().upper()
+                    hidden = (e_short != want_type and want_type not in e_full)
                 item.setHidden(hidden)
                 if not hidden:
                     shown += 1
         finally:
             self.roster.setUpdatesEnabled(True)
         if self._roster_loaded:
-            self.roster_count.setText(tr('teams.box_count', self.language, total=len(self._roster_rows), shown=shown))
+            total = len(self._roster_rows)
+            self.roster_count.setText(tr('teams.box_count', self.language, total=total, shown=shown))
+            if self._roster_capacity > 0:
+                self.box_capacity_label.setText(f'Box Storage: {total:,} / {self._roster_capacity:,} slots')
+            else:
+                self.box_capacity_label.setText(f'Box Storage: {total:,} units')
             return None
         self.roster_count.setText(tr('teams.box_hint', self.language))
 
@@ -1374,12 +1841,16 @@ class _LegacyVisualTeamsPage(BasePage):
 
     def _toggle_roster_item(self, item):
         character_id = int((item.data(Qt.ItemDataRole.UserRole + 1) or -1))
+        max_sel = 20 if self._game_mode == 'dokkan' else 6
         if character_id in self._selected_ids:
             self._selected_ids.remove(character_id)
-        elif len(self._selected_ids) < 6:
+        elif len(self._selected_ids) < max_sel:
             self._selected_ids.append(character_id)
         else:
-            self.show_error(self, tr('teams.maximum_six', self.language))
+            if self._game_mode == 'dokkan':
+                self.show_error(self, 'You can select up to 20 units at once (select 6 to save a Team, or up to 20 to sell).')
+            else:
+                self.show_error(self, tr('teams.maximum_six', self.language))
         self._sync_roster_selection()
         self._render_selected()
 
@@ -1404,15 +1875,64 @@ class _LegacyVisualTeamsPage(BasePage):
             item.setData(Qt.ItemDataRole.UserRole + 1, character_id)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
             self.selected_cards.addItem(item)
-        self.selected_label.setText(tr('teams.selected_count', self.language, count=len(self._selected_ids)))
+        n_sel = len(self._selected_ids)
+        self.selected_label.setText(tr('teams.selected_count', self.language, count=n_sel))
         for index, field in enumerate(self.character_ids):
             field.setValue(self._selected_ids[index] if index < len(self._selected_ids) else -1)
-        self.apply_button.setEnabled(((not self._is_busy) and len(self._selected_ids) == 6))
+        self.apply_button.setEnabled(((not self._is_busy) and n_sel == 6))
+        self.sell_selected_button.setText(f'Sell Selected ({n_sel})')
+        self.sell_selected_button.setEnabled((not self._is_busy) and n_sel > 0)
+
+    def _confirm_sell_selected(self):
+        if not self._selected_ids:
+            return
+        by_id = {self._row_id(row): row for row in self._roster_rows}
+        lines = []
+        protected_n = 0
+        for uid in self._selected_ids:
+            row = by_id.get(uid, {})
+            if row.get('is_favorite') or row.get('in_team'):
+                protected_n += 1
+                continue
+            nm = str(row.get('name') or f'Unit #{uid}')
+            rar = str(row.get('rarity_short') or '')
+            elem = str(row.get('element') or row.get('element_short') or '')
+            lines.append(f'• {nm} ({rar} {elem})'.strip())
+        if not lines:
+            QMessageBox.information(self, 'Protected Units', 'All selected units are either LOCKED (Favorite) or currently in a Team, so none can be sold.')
+            return
+        preview = '\n'.join(lines[:15])
+        if len(lines) > 15:
+            preview += f'\n… and {len(lines) - 15} more'
+        note = f'\n\n({protected_n} locked/team unit(s) will be kept safe automatically.)' if protected_n else ''
+        ans = QMessageBox.question(
+            self,
+            f'Sell {len(lines)} Selected Unit(s)',
+            f'Permanently sell these {len(lines)} Dokkan unit(s) for Zeni?\n\n{preview}{note}',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self.action_requested.emit('sell_cards', {'card_ids': list(self._selected_ids)})
+
+    def _confirm_auto_sell(self):
+        ans = QMessageBox.question(
+            self,
+            'Auto-Sell Statues & N/R Fodder',
+            'Automatically sell all unlocked Hercule Statues and N/R fodder units? (SSR/UR/LR, locked, and team units are always protected.)',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            self.action_requested.emit('auto_sell_fodder', {})
 
     def set_busy(self, busy):
         self._is_busy = bool(busy)
         super().set_busy(busy)
         self.apply_button.setEnabled(((not self._is_busy) and len(self._selected_ids) == 6))
+        self.sell_selected_button.setEnabled((not self._is_busy) and len(self._selected_ids) > 0)
+        if self._dokkan_shop_dialog is not None:
+            self._dokkan_shop_dialog.set_busy(self._is_busy)
 
     def _confirm_training(self):
         answer = QMessageBox.question(self, tr('teams.auto_training', self.language), tr('teams.training_confirm', self.language), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
@@ -1613,6 +2133,15 @@ class VisualTeamsPage(TeamsPage):
 
     def set_roster(self, result):
         self._visual_page.set_roster(result)
+
+    def set_game_mode(self, game: str):
+        self._visual_page.set_game_mode(game)
+
+    def set_shop_data(self, data):
+        self._visual_page.set_shop_data(data)
+
+    def open_shop_dialog(self):
+        self._visual_page.open_shop_dialog()
 
     def apply_roster_artwork(self, characters):
         self._visual_page.apply_roster_artwork(characters)
